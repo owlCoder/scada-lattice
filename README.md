@@ -5,7 +5,7 @@ A modular SCADA platform for monitoring and controlling simulated physical proce
 Course: Information Security of Infrastructure Systems, Faculty of Technical Sciences, University of Novi Sad.
 
 ## ER Diagram
-[Link to ER Diagram](https://www.drawdb.app/editor?shareId=d51246c089e92eee5e667a633d386d25)
+[Link to ER Diagram](https://excalidraw.com/#room=4ec1cef5097a63f34463,4MOcx-Uqw4HcIHEm3dWiVA)
 ## Scope
 
 - Create SCADA projects with tags, HMI screens, alarms, and access permissions.
