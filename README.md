@@ -61,6 +61,11 @@ Start Docker Desktop, then from the repository root:
 docker compose up -d
 docker compose ps
 ```
+Docker starts an empty database. It does not create the project tables. After `postgres` is healthy, from `backend/`:
+
+```bash
+dotnet tool restore
+dotnet dotnet-ef database update --project ScadaLattice.Infrastructure
 
 The `postgres` service should become `healthy`. PostgreSQL listens on `localhost:5432`. The values in `.env` are applied only on the first start. To reset the database (deletes all data):
 
