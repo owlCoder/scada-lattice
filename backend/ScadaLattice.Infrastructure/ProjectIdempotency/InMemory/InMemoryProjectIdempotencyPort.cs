@@ -35,9 +35,9 @@ public sealed class InMemoryProjectIdempotencyPort : IProjectIdempotencyPort
         ArgumentNullException.ThrowIfNull(operation);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (action is not (ProjectAction.Create or ProjectAction.Copy))
+        if (action is not (ProjectAction.Create or ProjectAction.Copy or ProjectAction.Import))
         {
-            throw new ArgumentOutOfRangeException(nameof(action), "Only Create and Copy support idempotent execution.");
+            throw new ArgumentOutOfRangeException(nameof(action), "Only Create, Copy and Import support idempotent execution.");
         }
 
         var scope = new ScopeKey(normalizedUserId, action, idempotencyKey);

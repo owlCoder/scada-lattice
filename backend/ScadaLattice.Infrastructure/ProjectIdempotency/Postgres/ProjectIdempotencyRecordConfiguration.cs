@@ -16,7 +16,7 @@ public sealed class ProjectIdempotencyRecordConfiguration : IEntityTypeConfigura
         {
             table.HasCheckConstraint("ck_project_idempotency_user_id",
                 $"char_length(user_id) BETWEEN 1 AND {ExternalUserIdRules.MaxLength} AND user_id = btrim(user_id)");
-            table.HasCheckConstraint("ck_project_idempotency_action", "action IN ('CREATE', 'COPY')");
+            table.HasCheckConstraint("ck_project_idempotency_action", "action IN ('CREATE', 'COPY', 'IMPORT')");
             table.HasCheckConstraint("ck_project_idempotency_key",
                 $"idempotency_key ~ '^[A-Za-z0-9._:-]{{1,{IdempotencyKeyRules.MaxLength}}}$'");
             table.HasCheckConstraint("ck_project_idempotency_fingerprint",

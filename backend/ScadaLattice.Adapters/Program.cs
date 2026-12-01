@@ -29,6 +29,8 @@ builder.Services.AddScoped<GetProjectHandler>();
 builder.Services.AddScoped<ListProjectsHandler>();
 builder.Services.AddScoped<ProjectTransferService>();
 builder.Services.AddScoped<IProjectConfigurationCopyPort, ProjectConfigurationCopyService>();
+builder.Services.AddScoped<ExportProjectHandler>();
+builder.Services.AddScoped<ImportProjectHandler>();
 
 var projectStorage = builder.Configuration["Projects:Storage"]
     ?? (builder.Environment.IsDevelopment() ? "InMemory" : "Postgres");

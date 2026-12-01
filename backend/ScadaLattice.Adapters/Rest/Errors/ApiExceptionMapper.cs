@@ -1,4 +1,5 @@
 using ScadaLattice.Application.Exceptions;
+using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Domain.Project;
 
 namespace ScadaLattice.Adapters.Rest.Errors;
@@ -87,6 +88,25 @@ public static class ApiExceptionMapper
                 "The operation violates a project rule.", correlationId,
                 new Dictionary<string, object?> { ["domainCode"] = domainError.Code }),
 
+            ImportFormatException importFormat => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                "The import file does not match the project export format.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["reasonCode"] = importFormat.Code,
+                    ["errors"] = importFormat.Errors.Select(error => new { path = error.Path, message = error.Message }).ToArray()
+                }),
+
+            ImportTooLargeException tooLarge => ImportTooLarge(correlationId, tooLarge.MaxBytes),
+
+            BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
+                ImportTooLarge(correlationId, maxBytes: null),
+
+            ProjectTransferException transferError => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                transferError.Message, correlationId,
+                TransferDetails(transferError)),
+
             BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
                 "Request format is invalid.", correlationId),
@@ -95,6 +115,46 @@ public static class ApiExceptionMapper
                 StatusCodes.Status500InternalServerError, "INTERNAL_ERROR",
                 "An unexpected error occurred.", correlationId)
         };
+    }
+
+    private static (int StatusCode, ApiErrorResponse Response) ImportTooLarge(string correlationId, long? maxBytes)
+    {
+        var details = new Dictionary<string, object?> { ["reasonCode"] = ImportTooLargeException.ErrorCode };
+        if (maxBytes is not null)
+        {
+            details["maxBytes"] = maxBytes;
+        }
+
+        return Error(StatusCodes.Status413PayloadTooLarge, "VALIDATION_ERROR", "The import file is too large.",
+            correlationId, details);
+    }
+
+    private static IReadOnlyDictionary<string, object?> TransferDetails(ProjectTransferException exception)
+    {
+        var details = new Dictionary<string, object?> { ["domainCode"] = exception.Code };
+        switch (exception)
+        {
+            case UnsupportedSchemaVersionException unsupported:
+                details["supportedVersions"] = unsupported.SupportedVersions.ToArray();
+                break;
+            case UnknownSectionException unknown:
+                details["sectionPath"] = unknown.SectionPath;
+                break;
+            case ForeignProjectReferenceException foreign:
+                details["section"] = foreign.Section;
+                break;
+            case DanglingReferenceException dangling:
+                details["section"] = dangling.Section;
+                details["kind"] = dangling.Kind;
+                break;
+            case SectionInvalidException invalid:
+                details["errors"] = invalid.Errors
+                    .Select(error => new { section = error.Section, path = error.Path, message = error.Message })
+                    .ToArray();
+                break;
+        }
+
+        return details;
     }
 
     private static (int StatusCode, ApiErrorResponse Response) Error(

@@ -68,7 +68,7 @@ namespace ScadaLattice.Infrastructure.ProjectRepository.Postgres.Migrations
 
                     b.ToTable("project_idempotency", null, t =>
                         {
-                            t.HasCheckConstraint("ck_project_idempotency_action", "action IN ('CREATE', 'COPY')");
+                            t.HasCheckConstraint("ck_project_idempotency_action", "action IN ('CREATE', 'COPY', 'IMPORT')");
 
                             t.HasCheckConstraint("ck_project_idempotency_fingerprint", "request_fingerprint ~ '^[0-9A-F]{64}$'");
 
