@@ -73,6 +73,11 @@ Jedinstvenost naziva ne može da se proveri na samom objektu, jer objekat ne vid
 
 Transakcija pokriva upise ovog modula. Član 3 u istom delegatu čuva projekat; sekcije drugih timova ulaze u istu transakciju tek kada njihovi repozitorijumi koriste isto skladište (isti `InMemoryProjectStore`, odnosno isti `ProjectDbContext`). Registracija servisa to povezuje za projekat.
 
+Modul sa sopstvenim skladištem ulazi u istu transakciju ovako:
+
+- PostgreSQL: `ProjectDbTransactionAccessor` daje konekciju i trenutnu transakciju `ProjectDbContext`-a. Modul otvara svoj DbContext nad tom konekcijom i poziva `Database.UseTransaction(CurrentTransaction)`. Commit i rollback radi samo `PostgresUnitOfWork`.
+- Memorija: modul registruje `IInMemoryTransactionParticipant`. `InMemoryUnitOfWork` pre posla uzima snimak njegovog stanja i vraća ga ako posao padne.
+
 ## ProjectLookup
 
 Interfejs za druge timove. Oni ne otvaraju repozitorijum.

@@ -1,7 +1,9 @@
 using Microsoft.OpenApi.Any;
 using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Errors;
+using ScadaLattice.Adapters.Rest.ProjectTransfer;
 using ScadaLattice.Application.Projects;
+using ScadaLattice.Application.ProjectTransfer;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace ScadaLattice.Adapters.Rest.Projects;
@@ -13,7 +15,8 @@ public sealed class ProjectOpenApiOperationFilter : IOperationFilter
 {
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
-        if (context.MethodInfo.DeclaringType != typeof(ProjectsController))
+        var isTransfer = context.MethodInfo.DeclaringType == typeof(ProjectTransferController);
+        if (context.MethodInfo.DeclaringType != typeof(ProjectsController) && !isTransfer)
         {
             return;
         }
@@ -24,6 +27,8 @@ public sealed class ProjectOpenApiOperationFilter : IOperationFilter
             "GetAsync" => "getProject",
             "ListAsync" => "listProjects",
             "CopyAsync" => "copyProject",
+            "ExportAsync" => "exportProject",
+            "ImportAsync" => "importProject",
             _ => operation.OperationId
         };
 
@@ -93,6 +98,100 @@ public sealed class ProjectOpenApiOperationFilter : IOperationFilter
                 }
             }
         }
+
+        if (isTransfer)
+        {
+            ApplyTransfer(operation, context);
+        }
+    }
+
+    private static void ApplyTransfer(OpenApiOperation operation, OperationFilterContext context)
+    {
+        if (context.MethodInfo.Name == "ExportAsync")
+        {
+            operation.Responses["200"] = new OpenApiResponse
+            {
+                Description = "Project export file (format scadalattice-project, schema version 1.0).",
+                Content = new Dictionary<string, OpenApiMediaType>
+                {
+                    ["application/json"] = new() { Schema = new OpenApiSchema { Type = "object" }, Example = ExportExample() }
+                }
+            };
+            return;
+        }
+
+        operation.RequestBody = new OpenApiRequestBody
+        {
+            Required = true,
+            Description = $"An export file as produced by exportProject, at most {ImportProjectHandler.MaxContentBytes} bytes.",
+            Content = new Dictionary<string, OpenApiMediaType>
+            {
+                ["application/json"] = new() { Schema = new OpenApiSchema { Type = "object" }, Example = ExportExample() }
+            }
+        };
+
+        var name = operation.Parameters.FirstOrDefault(parameter =>
+            parameter.In == ParameterLocation.Query && string.Equals(parameter.Name, "name", StringComparison.Ordinal));
+        if (name is not null)
+        {
+            name.Description = "Name of the new project. When omitted, the project name stored in the file is used.";
+        }
+
+        SetExample(operation, "400", ErrorExample("VALIDATION_ERROR", "The import file does not match the project export format.",
+            new OpenApiObject
+            {
+                ["reasonCode"] = new OpenApiString(ImportFormatException.ErrorCode),
+                ["errors"] = new OpenApiArray
+                {
+                    new OpenApiObject
+                    {
+                        ["path"] = new OpenApiString("$.exportedAt"),
+                        ["message"] = new OpenApiString("A UTC timestamp is required.")
+                    }
+                }
+            }));
+        SetExample(operation, "413", ErrorExample("VALIDATION_ERROR", "The import file is too large.",
+            new OpenApiObject { ["reasonCode"] = new OpenApiString(ImportTooLargeException.ErrorCode) }));
+        SetExample(operation, "422", ErrorExample("DOMAIN_RULE", "Project export schema version is not supported.",
+            new OpenApiObject
+            {
+                ["domainCode"] = new OpenApiString(UnsupportedSchemaVersionException.ErrorCode),
+                ["supportedVersions"] = new OpenApiArray { new OpenApiString(ProjectExportFormat.CurrentSchemaVersion) }
+            }));
+    }
+
+    private static void SetExample(OpenApiOperation operation, string status, OpenApiObject example)
+    {
+        if (operation.Responses.TryGetValue(status, out var response)
+            && response.Content.TryGetValue("application/json", out var content))
+        {
+            content.Example = example;
+        }
+    }
+
+    private static OpenApiObject ExportExample()
+    {
+        var document = new ProjectExportDocument(
+            ProjectExportFormat.Name,
+            ProjectExportFormat.CurrentSchemaVersion,
+            new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero),
+            new ProjectExportSource(Guid.Parse("6f1c2b7e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"), "Postrojenje A", 7),
+            Array.Empty<ProjectExportSection>());
+
+        return new OpenApiObject
+        {
+            ["format"] = new OpenApiString(document.Format),
+            ["schemaVersion"] = new OpenApiString(document.SchemaVersion),
+            ["exportedAt"] = new OpenApiString("2026-12-01T12:00:00+00:00"),
+            ["source"] = new OpenApiObject
+            {
+                ["projectId"] = new OpenApiString(document.Source.ProjectId.ToString("D")),
+                ["name"] = new OpenApiString(document.Source.Name),
+                ["configVersion"] = new OpenApiInteger(document.Source.ConfigVersion)
+            },
+            ["sections"] = new OpenApiArray(),
+            ["checksum"] = new OpenApiString(ProjectExportDocumentWriter.ComputeChecksum(document))
+        };
     }
 
     private static OpenApiResponse ErrorResponse(string description, OperationFilterContext context) =>

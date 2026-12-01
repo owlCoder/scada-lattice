@@ -143,6 +143,19 @@ public sealed class ImportProjectHandlerTests
     }
 
     [Fact]
+    public async Task A_file_changed_after_export_is_rejected_by_its_checksum_without_a_write()
+    {
+        var context = new TestContext();
+        var text = Encoding.UTF8.GetString(context.File(out _)).Replace("\"Pumpa\"", "\"Ventil\"", StringComparison.Ordinal);
+
+        await Assert.ThrowsAsync<ChecksumMismatchException>(() =>
+            context.Handler.HandleAsync(new ImportProjectCommand(Encoding.UTF8.GetBytes(text), IdempotencyKey: "import-1")));
+
+        await context.AssertNothingWrittenAsync();
+        Assert.Equal("CHECKSUM_MISMATCH", Assert.Single(context.Audit.Events).Reason);
+    }
+
+    [Fact]
     public async Task A_reference_to_another_project_is_rejected_without_a_write()
     {
         var context = new TestContext();
@@ -230,7 +243,7 @@ public sealed class ImportProjectHandlerTests
     }
 
     [Fact]
-    public async Task A_section_failure_removes_the_new_project_and_the_key_can_be_retried()
+    public async Task A_failure_in_the_last_section_removes_the_project_and_earlier_sections_and_the_key_can_be_retried()
     {
         var context = new TestContext();
         var command = new ImportProjectCommand(context.File(out _), IdempotencyKey: "import-1");
@@ -238,7 +251,10 @@ public sealed class ImportProjectHandlerTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => context.Handler.HandleAsync(command));
 
+        Assert.Equal(new[] { "items", "links" }, context.Store.ImportOrder);
         Assert.Empty(await context.Repository.ListAsync());
+        Assert.Empty(context.Store.Items);
+        Assert.Empty(context.Store.Links);
         context.Links.FailOnImport = false;
         var retry = await context.Handler.HandleAsync(command);
         Assert.NotNull(await context.Repository.GetAsync(retry.ProjectId));
@@ -284,7 +300,7 @@ public sealed class ImportProjectHandlerTests
         await context.AssertNothingWrittenAsync();
     }
 
-    private static byte[] Bytes(JsonObject json) => Encoding.UTF8.GetBytes(json.ToJsonString());
+    private static byte[] Bytes(JsonObject json) => ExportFiles.Signed(json);
 
     private sealed class TestContext
     {
@@ -303,7 +319,7 @@ public sealed class ImportProjectHandlerTests
                 Audit,
                 new CorrelationStub(),
                 TimeProvider.System,
-                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store)),
+                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store, new IInMemoryTransactionParticipant[] { Store })),
                 transfer);
         }
 

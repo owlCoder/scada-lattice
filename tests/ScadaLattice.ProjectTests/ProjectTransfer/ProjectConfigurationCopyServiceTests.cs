@@ -101,7 +101,7 @@ public sealed class ProjectConfigurationCopyServiceTests
     }
 
     [Fact]
-    public async Task A_section_failure_during_copy_removes_the_new_project_and_the_key_can_be_retried()
+    public async Task A_failure_in_the_last_section_during_copy_removes_the_new_project_and_earlier_sections()
     {
         var context = new TestContext();
         var source = await context.SeedAsync("Postrojenje A");
@@ -113,6 +113,9 @@ public sealed class ProjectConfigurationCopyServiceTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(command));
 
         Assert.Equal(source.Id, Assert.Single(await context.Repository.ListAsync()).Id);
+        Assert.All(context.Store.Items, item => Assert.Equal(source.Id, item.ProjectId));
+        Assert.All(context.Store.Links, link => Assert.Equal(source.Id, link.ProjectId));
+        Assert.Single(context.Store.Items);
         context.Links.FailOnImport = false;
         var retry = await handler.HandleAsync(command);
         Assert.NotNull(await context.Repository.GetAsync(retry.ProjectId));
@@ -185,7 +188,7 @@ public sealed class ProjectConfigurationCopyServiceTests
             Audit,
             new CorrelationStub(),
             TimeProvider.System,
-            new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(_projects)),
+            new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(_projects, new IInMemoryTransactionParticipant[] { Store })),
             Service);
     }
 

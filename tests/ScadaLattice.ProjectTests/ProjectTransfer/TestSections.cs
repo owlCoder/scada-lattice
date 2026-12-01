@@ -1,19 +1,31 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
 
 namespace ScadaLattice.ProjectTests.ProjectTransfer;
 
 /// <summary>
 /// Neutral sections used to test transfer rules without depending on other modules: items, and links that point to items.
 /// </summary>
-internal sealed class TestSectionStore
+internal sealed class TestSectionStore : IInMemoryTransactionParticipant
 {
     public List<TestItem> Items { get; } = new();
 
     public List<TestLink> Links { get; } = new();
 
     public List<string> ImportOrder { get; } = new();
+
+    public object Capture() => (Items.ToList(), Links.ToList());
+
+    public void Restore(object snapshot)
+    {
+        var (items, links) = ((List<TestItem>, List<TestLink>))snapshot;
+        Items.Clear();
+        Items.AddRange(items);
+        Links.Clear();
+        Links.AddRange(links);
+    }
 }
 
 internal sealed record TestItem(Guid ProjectId, Guid Id, string Label);

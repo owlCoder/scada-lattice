@@ -5,12 +5,13 @@ namespace ScadaLattice.Application.ProjectTransfer;
 /// <summary>
 /// Strictly reads a project export document. Format and schema version are checked first,
 /// so a file of another version is reported as unsupported rather than malformed.
+/// The checksum is verified last, after the whole document is known to be well-formed.
 /// </summary>
 public static class ProjectExportDocumentReader
 {
     public const int MaxDepth = 64;
 
-    private static readonly string[] RootProperties = { "format", "schemaVersion", "exportedAt", "source", "sections" };
+    private static readonly string[] RootProperties = { "format", "schemaVersion", "exportedAt", "source", "sections", "checksum" };
     private static readonly string[] SourceProperties = { "projectId", "name", "configVersion" };
     private static readonly string[] SectionProperties = { "name", "version", "data" };
 
@@ -52,13 +53,38 @@ public static class ProjectExportDocumentReader
         var exportedAt = ReadExportedAt(root, errors);
         var source = ReadSource(root, errors);
         var sections = ReadSections(root, errors);
+        var checksum = ReadChecksum(root, errors);
 
         if (errors.Count > 0)
         {
             throw new ImportFormatException(errors.AsReadOnly());
         }
 
-        return new ProjectExportDocument(ProjectExportFormat.Name, schemaVersion, exportedAt, source, sections);
+        var result = new ProjectExportDocument(ProjectExportFormat.Name, schemaVersion, exportedAt, source, sections);
+        if (!string.Equals(checksum, ProjectExportDocumentWriter.ComputeChecksum(result), StringComparison.Ordinal))
+        {
+            throw new ChecksumMismatchException();
+        }
+
+        return result;
+    }
+
+    private static string? ReadChecksum(JsonElement root, List<ImportFormatError> errors)
+    {
+        const int hexLength = 64;
+        var prefix = ProjectExportDocumentWriter.ChecksumPrefix;
+        if (root.TryGetProperty("checksum", out var element)
+            && element.ValueKind == JsonValueKind.String
+            && element.GetString() is { } value
+            && value.Length == prefix.Length + hexLength
+            && value.StartsWith(prefix, StringComparison.Ordinal)
+            && value[prefix.Length..].All(character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f')))
+        {
+            return value;
+        }
+
+        errors.Add(new ImportFormatError("$.checksum", "A checksum in the form sha256:<64 lowercase hex digits> is required."));
+        return null;
     }
 
     private static JsonDocument Parse(ReadOnlyMemory<byte> utf8Json)

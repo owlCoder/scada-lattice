@@ -80,6 +80,16 @@ public sealed class ProjectTransferErrorMappingTests
     }
 
     [Fact]
+    public void Checksum_mismatch_returns_422_domain_rule()
+    {
+        var (status, body) = Map(new ChecksumMismatchException());
+
+        Assert.Equal(422, status);
+        Assert.Equal("DOMAIN_RULE", body.GetProperty("code").GetString());
+        Assert.Equal("CHECKSUM_MISMATCH", body.GetProperty("details").GetProperty("domainCode").GetString());
+    }
+
+    [Fact]
     public void Section_errors_are_listed_with_section_and_path()
     {
         var (status, body) = Map(new SectionInvalidException(new[]

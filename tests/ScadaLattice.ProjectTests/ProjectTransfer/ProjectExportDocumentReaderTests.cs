@@ -265,7 +265,7 @@ public sealed class ProjectExportDocumentReaderTests
     [Fact]
     public void A_repeated_property_inside_the_source_is_a_format_error()
     {
-        var text = ValidDocument().ToJsonString().Replace(
+        var text = Encoding.UTF8.GetString(Bytes(ValidDocument())).Replace(
             "\"name\":\"Postrojenje A\"",
             "\"name\":\"Postrojenje A\",\"name\":\"Postrojenje B\"",
             StringComparison.Ordinal);
@@ -325,5 +325,5 @@ public sealed class ProjectExportDocumentReaderTests
         }
     };
 
-    private static byte[] Bytes(JsonObject json) => Encoding.UTF8.GetBytes(json.ToJsonString());
+    private static byte[] Bytes(JsonObject json) => ExportFiles.Signed(json);
 }

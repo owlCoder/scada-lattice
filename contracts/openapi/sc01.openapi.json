@@ -895,6 +895,547 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{id}/export": {
+      "get": {
+        "tags": [
+          "ProjectTransfer"
+        ],
+        "operationId": "exportProject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project export file (format scadalattice-project, schema version 1.0).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "format": "scadalattice-project",
+                  "schemaVersion": "1.0",
+                  "exportedAt": "2026-12-01T12:00:00+00:00",
+                  "source": {
+                    "projectId": "6f1c2b7e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+                    "name": "Postrojenje A",
+                    "configVersion": 7
+                  },
+                  "sections": [],
+                  "checksum": "sha256:919c4f1a9f465c36d6efb27b0a2caf8815799e4773e196240edd6dae44e078a5"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHENTICATED",
+                    "message": "Authentication is required.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "You do not have permission to perform this operation.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "NOT_FOUND",
+                    "message": "Project was not found.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": "An unexpected error occurred.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The HTTP method is not supported for this resource (METHOD_NOT_ALLOWED).",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "METHOD_NOT_ALLOWED",
+                    "message": "The HTTP method is not supported for this resource.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A service required to complete the operation is unavailable (DEPENDENCY_UNAVAILABLE).",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "DEPENDENCY_UNAVAILABLE",
+                    "message": "A service required to complete the operation is unavailable.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/import": {
+      "post": {
+        "tags": [
+          "ProjectTransfer"
+        ],
+        "operationId": "importProject",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "Name of the new project. When omitted, the project name stored in the file is used.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Exactly one retry key, scoped to the authenticated user and operation. Matching retries reuse the saved result; changed request data returns 409. Keys are case-sensitive and are not trimmed.",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "An export file as produced by exportProject, at most 10485760 bytes.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "format": "scadalattice-project",
+                "schemaVersion": "1.0",
+                "exportedAt": "2026-12-01T12:00:00+00:00",
+                "source": {
+                  "projectId": "6f1c2b7e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+                  "name": "Postrojenje A",
+                  "configVersion": 7
+                },
+                "sections": [],
+                "checksum": "sha256:919c4f1a9f465c36d6efb27b0a2caf8815799e4773e196240edd6dae44e078a5"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportProjectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "The import file does not match the project export format.",
+                    "correlationId": "req-001",
+                    "details": {
+                      "reasonCode": "IMPORT_FORMAT_INVALID",
+                      "errors": [
+                        {
+                          "path": "$.exportedAt",
+                          "message": "A UTC timestamp is required."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHENTICATED",
+                    "message": "Authentication is required.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "You do not have permission to perform this operation.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "The idempotency key has already been used with different request data.",
+                    "correlationId": "req-001",
+                    "details": {
+                      "reasonCode": "IDEMPOTENCY_CONFLICT"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "The import file is too large.",
+                    "correlationId": "req-001",
+                    "details": {
+                      "reasonCode": "IMPORT_TOO_LARGE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "DOMAIN_RULE",
+                    "message": "Project export schema version is not supported.",
+                    "correlationId": "req-001",
+                    "details": {
+                      "domainCode": "UNSUPPORTED_SCHEMA_VERSION",
+                      "supportedVersions": [
+                        "1.0"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": "An unexpected error occurred.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request content type is not supported (UNSUPPORTED_MEDIA_TYPE).",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNSUPPORTED_MEDIA_TYPE",
+                    "message": "The request content type is not supported. Use application/json.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The HTTP method is not supported for this resource (METHOD_NOT_ALLOWED).",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "METHOD_NOT_ALLOWED",
+                    "message": "The HTTP method is not supported for this resource.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A service required to complete the operation is unavailable (DEPENDENCY_UNAVAILABLE).",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Correlation identifier shared with error.correlationId.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "DEPENDENCY_UNAVAILABLE",
+                    "message": "A service required to complete the operation is unavailable.",
+                    "correlationId": "req-001",
+                    "details": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1026,6 +1567,25 @@
               "$ref": "#/components/schemas/ProjectConfigVersionResponse"
             },
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportProjectResponse": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "configVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "nullable": true,
+            "readOnly": true
           }
         },
         "additionalProperties": false
