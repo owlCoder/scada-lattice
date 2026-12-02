@@ -1,122 +1,50 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useState } from 'react'
+import { listProjects, type ProjectSummary } from './projects/api'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })
+type ListState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; projects: ProjectSummary[] }
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+export default function App() {
+  const [state, setState] = useState<ListState>({ kind: 'loading' })
+  const [attempt, retry] = useState(0)
+  const [query, search] = useState('')
+  const [order, sort] = useState('modified')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listProjects(controller.signal).then(projects => {
+      if (!controller.signal.aborted) setState({ kind: 'ready', projects })
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setState({ kind: 'error', message: error instanceof Error ? error.message : 'Could not load projects.' })
+    })
+    return () => controller.abort()
+  }, [attempt])
+
+  const visible = state.kind === 'ready' ? state.projects.filter(p =>
+    p.name.toLowerCase().includes(query.trim().toLowerCase())
+  ).sort((a, b) => order === 'name' ? a.name.localeCompare(b.name) : Date.parse(b.updatedAt) - Date.parse(a.updatedAt)) : []
+
+  return <>
+    <header><strong><span className="brand-icon" aria-hidden="true">▥</span> SCADA<span>Lattice</span></strong><span className="current">Projects</span></header>
+    <main>
+      <h1>Projects</h1><p>Your industrial processes, connected in one place.</p>
+      <section className="metrics" aria-label="Workspace overview">
+        {['Total projects', 'Running instances', 'Active alarms', 'Events today'].map((label, index) =>
+          <div className="metric" key={label}><span className={'icon i' + index} aria-hidden="true">{['▦','∿','△','◇'][index]}</span><div>{label}<b>{index === 0 && state.kind === 'ready' ? state.projects.length.toString().padStart(2, '0') : '—'}</b><small>{index === 0 ? 'Across your workspace' : 'Data unavailable'}</small></div></div>)}
       </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      <div className="toolbar"><input type="search" aria-label="Search projects by name" placeholder="Search projects…" value={query} onChange={e => search(e.target.value)} />
+        <label>Sort: <select value={order} onChange={e => sort(e.target.value)}><option value="modified">Last modified</option><option value="name">Name</option></select></label>
+        <small aria-live="polite">{state.kind === 'ready' && visible.length + (visible.length === 1 ? ' project' : ' projects')}</small>
+      </div>
+      {state.kind === 'loading' && <p role="status">Loading projects…</p>}
+      {state.kind === 'error' && <div role="alert"><p>{state.message}</p><button onClick={() => { setState({ kind: 'loading' }); retry(attempt + 1) }}>Retry</button></div>}
+      {state.kind === 'ready' && !visible.length && <p role="status">{state.projects.length ? 'No projects match your search.' : 'No projects yet.'}</p>}
+      <section className="grid" aria-label="Projects">{visible.map(p => <article key={p.projectId}>
+        <div className="status"><span className="icon" aria-hidden="true">∿</span>{p.status}</div><h2>{p.name}</h2>
+        <p>Created <time dateTime={p.createdAt}>{date.format(new Date(p.createdAt))}</time></p>
+        <footer><span>Config v{p.configVersion}</span><span>Updated {date.format(new Date(p.updatedAt))}</span></footer>
+      </article>)}</section>
+    </main>
+  </>
 }
-
-export default App
