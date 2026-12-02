@@ -16,3 +16,4 @@ obj/
 node_modules/
 dist/
 *.log
+/tests/e2e/sc01/test-results/
