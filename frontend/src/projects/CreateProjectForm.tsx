@@ -1,11 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { createProject, ProjectRequestError, type CreatedProject } from './api'
+import { saveNewProject, ProjectRequestError, type CreatedProject } from './api'
 import { nameError } from './name'
 
-type Props = { onCreated: (result: CreatedProject) => void; onRefresh: () => void }
+type Props = { source?: { projectId: string; name: string }; onCreated: (result: CreatedProject) => void; onRefresh: () => void }
 
-export function CreateProjectForm({ onCreated, onRefresh }: Props) {
-  const [name, setName] = useState('')
+export function CreateProjectForm({ source, onCreated, onRefresh }: Props) {
+  const [name, setName] = useState(source ? Array.from(source.name).slice(0, 93).join('') + ' (copy)' : '')
   const [fieldError, setFieldError] = useState('')
   const [failure, setFailure] = useState<ProjectRequestError | Error>()
   const [busy, setBusy] = useState(false)
@@ -23,14 +23,14 @@ export function CreateProjectForm({ onCreated, onRefresh }: Props) {
     setBusy(true)
     try {
       key.current ||= crypto.randomUUID()
-      onCreated(await createProject(name.trim(), key.current))
+      onCreated(await saveNewProject(name.trim(), key.current, source?.projectId))
     } catch (error) {
       if (error instanceof ProjectRequestError) {
         if (error.reason === 'DUPLICATE_PROJECT_NAME') setFieldError('You already have a project with this name.')
         if (error.reason === 'PROJECT_NAME_INVALID') setFieldError('Choose a valid project name.')
         setFailure(error)
       } else {
-        setFailure(new Error('Could not confirm creation. Retry to check the same request.'))
+        setFailure(new Error(source ? 'Could not confirm copying. Retry to check the same request.' : 'Could not confirm creation. Retry to check the same request.'))
       }
     } finally {
       pending.current = false
@@ -39,7 +39,7 @@ export function CreateProjectForm({ onCreated, onRefresh }: Props) {
   }
 
   return <form onSubmit={submit}>
-    <label htmlFor="project-name">Project name</label>
+    <label htmlFor="project-name">{source ? 'Copy name' : 'Project name'}</label>
     <input id="project-name" value={name} disabled={busy} aria-invalid={!!fieldError}
       aria-describedby={fieldError ? 'name-error' : undefined} onChange={e => {
         setName(e.target.value)
@@ -55,6 +55,7 @@ export function CreateProjectForm({ onCreated, onRefresh }: Props) {
         {failure.status === 409 && <button type="button" onClick={onRefresh}>Refresh projects</button>}
       </>}
     </div>}
-    <button className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create project'}</button>
+    <button className="primary" disabled={busy}>{busy ? 'Saving…' : source ? 'Copy project' : 'Create project'}</button>
   </form>
 }
+

@@ -44,3 +44,4 @@ dialog [role="alert"] { color: #ffabb0; margin-bottom: 12px; }
 dialog dt, dialog li small { display: block; color: #a4bac5; }
 dialog dd { margin: 4px 0 12px; overflow-wrap: anywhere; }
 dialog li { margin-bottom: 10px; }
+.card-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

@@ -22,7 +22,8 @@ export default defineConfig(({ mode }) => {
       apply: 'serve',
       configureServer(server) {
         if (env.SC01_API_TARGET) return
-        const requests = new Map<string, ProjectSummary>()
+        const requests = new Map<string, { project: ProjectSummary; sourceId?: string }>()
+        const copiedIds = new Set<string>()
         server.middlewares.use(async (req, res, next) => {
           const path = req.url?.split('?')[0]
           const base = '/api/v1/projects'
@@ -43,11 +44,13 @@ export default defineConfig(({ mode }) => {
               version: index + 1,
               changedBy: 'demo-user',
               occurredAt: new Date(start + duration * index / Math.max(1, project.configVersion - 1)).toISOString(),
-              reason: index === 0 ? 'CREATED' : 'CONFIG_CHANGED',
+              reason: index > 0 ? 'CONFIG_CHANGED' : copiedIds.has(project.projectId) ? 'COPIED' : 'CREATED',
             }))
             return send(200, { ...project, ownerId: 'demo-user', versions })
           }
-          if (path !== base || req.method !== 'POST') return next()
+          const sourceId = path?.match(/^\/api\/v1\/projects\/([^/]+)\/copy$/)?.[1]
+          if (req.method !== 'POST' || (path !== base && !sourceId)) return next()
+          if (sourceId && !projects.some(item => item.projectId === sourceId)) return reject(404, 'NOT_FOUND', {})
           const key = req.headers['idempotency-key']
           if (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)) {
             return reject(400, 'VALIDATION_ERROR', { reasonCode: 'IDEMPOTENCY_KEY_INVALID' })
@@ -62,21 +65,25 @@ export default defineConfig(({ mode }) => {
             return reject(400, 'VALIDATION_ERROR', {})
           }
           if (nameError(name)) return reject(400, 'VALIDATION_ERROR', { domainCode: 'PROJECT_NAME_INVALID' })
-          let project = requests.get(key)
-          if (project && project.name !== name) return reject(409, 'CONFLICT', { reasonCode: 'IDEMPOTENCY_CONFLICT' })
+          const requestKey = (sourceId ? 'copy:' : 'create:') + key
+          const previous = requests.get(requestKey)
+          let project = previous?.project
+          if (previous && (previous.project.name !== name || previous.sourceId !== sourceId)) return reject(409, 'CONFLICT', { reasonCode: 'IDEMPOTENCY_CONFLICT' })
           if (!project) {
             if (projects.some(item => item.name === name)) return reject(409, 'CONFLICT', { domainCode: 'DUPLICATE_PROJECT_NAME' })
             const now = new Date().toISOString()
             project = { projectId: randomUUID(), name, configVersion: 1, status: 'Active', createdAt: now, updatedAt: now }
             projects.push(project)
-            requests.set(key, project)
+            requests.set(requestKey, { project, sourceId })
+            if (sourceId) copiedIds.add(project.projectId)
           }
           res.setHeader('Location', base + '/' + project.projectId)
-          send(201, { projectId: project.projectId, configVersion: 1, status: 'CREATED' })
+          send(201, { projectId: project.projectId, configVersion: 1, status: sourceId ? 'COPIED' : 'CREATED' })
         })
       },
     }],
     server: { proxy: env.SC01_API_TARGET ? { '/api': env.SC01_API_TARGET } : undefined },
   }
 })
+
 

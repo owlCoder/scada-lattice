@@ -18,7 +18,7 @@ export async function listProjects(signal: AbortSignal): Promise<ProjectSummary[
   return body.projects
 }
 
-export type CreatedProject = { projectId: string; configVersion: number; status: 'CREATED' }
+export type CreatedProject = { projectId: string; configVersion: number; status: 'CREATED' | 'COPIED' }
 export type ProjectDetails = ProjectSummary & {
   ownerId: string
   versions: { version: number; changedBy: string; occurredAt: string; reason: string }[]
@@ -52,8 +52,9 @@ async function readResult<T>(response: Response): Promise<T> {
   throw new ProjectRequestError(response.status, error?.details?.domainCode ?? error?.details?.reasonCode, error?.correlationId)
 }
 
-export async function createProject(name: string, key: string) {
-  const response = await fetch('/api/v1/projects', {
+export async function saveNewProject(name: string, key: string, sourceId?: string) {
+  const url = sourceId ? "/api/v1/projects/" + encodeURIComponent(sourceId) + "/copy" : "/api/v1/projects"
+  const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
     body: JSON.stringify({ name }),
@@ -64,3 +65,4 @@ export async function createProject(name: string, key: string) {
 export async function getProject(id: string, signal: AbortSignal) {
   return readResult<ProjectDetails>(await fetch('/api/v1/projects/' + encodeURIComponent(id), { signal }))
 }
+
