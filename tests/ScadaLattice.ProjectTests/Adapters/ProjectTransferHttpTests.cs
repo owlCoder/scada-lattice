@@ -137,6 +137,22 @@ public sealed class ProjectTransferHttpTests
     }
 
     [Fact]
+    public async Task A_browser_style_request_over_the_import_limit_receives_413_instead_of_a_reset_connection()
+    {
+        await using var host = await TestHost.StartAsync();
+        var body = new byte[ImportProjectHandler.MaxContentBytes + 1];
+        Array.Fill(body, (byte)' ');
+
+        using var response = await host.ImportAsync("bob", body, "import-1");
+
+        using var error = await AssertErrorAsync(response, HttpStatusCode.RequestEntityTooLarge, "VALIDATION_ERROR");
+        Assert.Equal("IMPORT_TOO_LARGE",
+            error.RootElement.GetProperty("error").GetProperty("details").GetProperty("reasonCode").GetString());
+        Assert.Empty(await host.Repository.ListAsync());
+        Assert.Equal("IMPORT_TOO_LARGE", Assert.Single(host.Audit.Events).Reason);
+    }
+
+    [Fact]
     public async Task A_body_that_is_not_json_returns_415()
     {
         await using var host = await TestHost.StartAsync();

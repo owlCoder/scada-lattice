@@ -8,6 +8,12 @@ namespace ScadaLattice.Adapters.Rest.ProjectTransfer;
 [Route("api/v1/projects")]
 public sealed class ProjectTransferController : ControllerBase
 {
+    /// <summary>
+    /// Server-level body limit for import. It is higher than <see cref="ImportProjectHandler.MaxContentBytes"/> so an
+    /// oversized file up to this size is read to the end and answered with a 413 body that browsers can receive.
+    /// </summary>
+    public const long ServerBodyLimitBytes = 3L * ImportProjectHandler.MaxContentBytes;
+
     /// <summary>Exports a visible project's configuration as a JSON file.</summary>
     [HttpGet("{id:guid}/export")]
     [Produces("application/json")]
@@ -30,7 +36,7 @@ public sealed class ProjectTransferController : ControllerBase
     [HttpPost("import")]
     [Consumes("application/json")]
     [Produces("application/json")]
-    [RequestSizeLimit(ImportProjectHandler.MaxContentBytes)]
+    [RequestSizeLimit(ServerBodyLimitBytes)]
     [ProducesResponseType(typeof(ImportProjectResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -46,28 +52,31 @@ public sealed class ProjectTransferController : ControllerBase
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null)
     {
         var key = Request.Headers["Idempotency-Key"].Count > 1 ? null : idempotencyKey;
-        var content = await ReadBodyAsync(cancellationToken);
-        var result = await importProject.HandleAsync(new ImportProjectCommand(content, name, key), cancellationToken);
+        var (content, tooLarge) = await ReadBodyAsync(cancellationToken);
+        var result = await importProject.HandleAsync(
+            new ImportProjectCommand(content, name, key, tooLarge), cancellationToken);
 
         return Created($"/api/v1/projects/{result.ProjectId:D}",
             new ImportProjectResponse(result.ProjectId, result.ConfigVersion));
     }
 
-    private async Task<byte[]> ReadBodyAsync(CancellationToken cancellationToken)
+    private async Task<(byte[] Content, bool TooLarge)> ReadBodyAsync(CancellationToken cancellationToken)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
+        var tooLarge = false;
         int read;
         while ((read = await Request.Body.ReadAsync(chunk, cancellationToken)) > 0)
         {
-            if (buffer.Length + read > ImportProjectHandler.MaxContentBytes)
+            // An oversized body is drained without being kept, so the client receives the 413 response
+            // instead of a reset connection.
+            tooLarge = tooLarge || buffer.Length + read > ImportProjectHandler.MaxContentBytes;
+            if (!tooLarge)
             {
-                throw new ImportTooLargeException(ImportProjectHandler.MaxContentBytes);
+                buffer.Write(chunk, 0, read);
             }
-
-            buffer.Write(chunk, 0, read);
         }
 
-        return buffer.ToArray();
+        return tooLarge ? (Array.Empty<byte>(), true) : (buffer.ToArray(), false);
     }
 }

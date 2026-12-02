@@ -70,7 +70,7 @@ public sealed class ImportProjectHandler
         {
             var key = IdempotencyKeyRules.Require(command.IdempotencyKey);
             var content = command.Content ?? Array.Empty<byte>();
-            if (content.Length > MaxContentBytes)
+            if (command.ContentTooLarge || content.Length > MaxContentBytes)
             {
                 throw new ImportTooLargeException(MaxContentBytes);
             }

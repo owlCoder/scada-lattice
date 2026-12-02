@@ -23,7 +23,7 @@ Ovaj modul ne zna sadržaj tagova, ekrana, alarma ni instanci. Svaki modul izvoz
 
 Izvoz samo čita. Nevidljiv projekat daje 404, a vidljiv bez prava izvoza 403.
 
-Kada je telo uvoza veće od 10 MB, server odgovara sa 413 i zatvara konekciju. Klijent koji šalje veliki fajl treba da koristi zaglavlje `Expect: 100-continue`, da bi dobio odgovor 413 umesto prekinute veze.
+Fajl veći od 10 MB odbija se sa 413 (`IMPORT_TOO_LARGE`) i beleži u auditu. Server pročita telo do kraja, bez čuvanja viška u memoriji, pa i browser dobija JSON odgovor umesto prekinute veze. Telo veće od 30 MB server odbija već na nivou konekcije, kao zaštitu od zloupotrebe. Frontend treba da proveri veličinu fajla pre slanja.
 
 Uvoz traži prava `Import` i `Create` bez ciljnog projekta i uvek pravi novi projekat. Vlasnik je prijavljeni korisnik; ništa iz fajla ne određuje vlasnika. Bez `?name=` koristi se naziv iz fajla, uz istu validaciju i proveru jedinstvenosti kao pri kreiranju. Isti ključ uz isti fajl i naziv vraća raniji rezultat; isti ključ uz drugi fajl ili naziv daje 409.
 

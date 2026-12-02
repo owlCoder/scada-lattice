@@ -123,6 +123,25 @@ public sealed class ProjectConfigurationCopyServiceTests
     }
 
     [Fact]
+    public async Task A_rejected_transfer_is_audited_as_a_failed_copy_without_creating_a_project()
+    {
+        var context = new TestContext();
+        var source = await context.SeedAsync("Postrojenje A");
+        context.Store.Items.Add(new TestItem(source.Id, Guid.NewGuid(), " "));
+
+        var error = await Assert.ThrowsAsync<SectionInvalidException>(() =>
+            context.CopyHandler().HandleAsync(new CopyProjectCommand(source.Id, "Kopija projekta", "copy-key-1")));
+
+        Assert.Equal("items", Assert.Single(error.Errors).Section);
+        Assert.Equal(source.Id, Assert.Single(await context.Repository.ListAsync()).Id);
+        var audit = Assert.Single(context.Audit.Events);
+        Assert.Equal("project.copy", audit.Action);
+        Assert.Equal("FAILED", audit.Outcome);
+        Assert.Equal("SECTION_INVALID", audit.Reason);
+        Assert.Equal(source.Id, audit.ResourceId);
+    }
+
+    [Fact]
     public async Task Replaying_a_copy_request_does_not_transfer_the_sections_again()
     {
         var context = new TestContext();

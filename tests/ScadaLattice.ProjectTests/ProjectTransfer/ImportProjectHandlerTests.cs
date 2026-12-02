@@ -276,7 +276,7 @@ public sealed class ImportProjectHandlerTests
     }
 
     [Fact]
-    public async Task Controller_rejects_a_body_over_the_size_limit_before_importing()
+    public async Task Controller_reports_a_body_over_the_size_limit_to_the_use_case_which_rejects_and_audits_it()
     {
         var context = new TestContext();
         var controller = context.Controller(new byte[ImportProjectHandler.MaxContentBytes + 1], "import-1");
@@ -284,7 +284,19 @@ public sealed class ImportProjectHandlerTests
         await Assert.ThrowsAsync<ImportTooLargeException>(() =>
             controller.ImportAsync(context.Handler, CancellationToken.None, idempotencyKey: "import-1"));
 
-        Assert.Empty(context.Authorization.Calls);
+        await context.AssertNothingWrittenAsync();
+        var audit = Assert.Single(context.Audit.Events);
+        Assert.Equal(("FAILED", "IMPORT_TOO_LARGE"), (audit.Outcome, audit.Reason));
+    }
+
+    [Fact]
+    public async Task A_transport_flag_for_an_oversized_body_is_rejected_even_with_partial_content()
+    {
+        var context = new TestContext();
+
+        await Assert.ThrowsAsync<ImportTooLargeException>(() => context.Handler.HandleAsync(
+            new ImportProjectCommand(context.File(out _), IdempotencyKey: "import-1", ContentTooLarge: true)));
+
         await context.AssertNothingWrittenAsync();
     }
 

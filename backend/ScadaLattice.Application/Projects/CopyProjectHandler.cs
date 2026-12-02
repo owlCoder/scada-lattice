@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.Exceptions;
+using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Domain.Project;
 
 namespace ScadaLattice.Application.Projects;
@@ -84,7 +85,8 @@ public sealed class CopyProjectHandler
             }, cancellationToken);
         }
         catch (Exception exception) when (exception is ProjectException
-            or InvalidIdempotencyKeyException or IdempotencyConflictException or DependencyUnavailableException)
+            or InvalidIdempotencyKeyException or IdempotencyConflictException or DependencyUnavailableException
+            or ProjectTransferException)
         {
             var reason = exception switch
             {
@@ -92,6 +94,7 @@ public sealed class CopyProjectHandler
                 InvalidIdempotencyKeyException invalidKey => invalidKey.Code,
                 IdempotencyConflictException conflict => conflict.Code,
                 DependencyUnavailableException unavailable => unavailable.Code,
+                ProjectTransferException transferError => transferError.Code,
                 _ => throw new InvalidOperationException("Unexpected project rejection type.")
             };
             await AuditAsync(userId, command.SourceProjectId, "FAILED", reason, cancellationToken);
