@@ -1,3 +1,6 @@
+import { CreateProjectForm } from './projects/CreateProjectForm'
+import { ProjectDialog } from './projects/ProjectDialog'
+import { ProjectHistory } from './projects/ProjectHistory'
 import { useEffect, useState } from 'react'
 import { listProjects, type ProjectSummary } from './projects/api'
 import './App.css'
@@ -8,6 +11,8 @@ type ListState = { kind: 'loading' } | { kind: 'error'; message: string } | { ki
 export default function App() {
   const [state, setState] = useState<ListState>({ kind: 'loading' })
   const [attempt, retry] = useState(0)
+  const [panel, setPanel] = useState<{ kind: 'create' } | { kind: 'details'; id: string }>()
+  const [notice, setNotice] = useState('')
   const [query, search] = useState('')
   const [order, sort] = useState('modified')
 
@@ -28,7 +33,8 @@ export default function App() {
   return <>
     <header><strong><span className="brand-icon" aria-hidden="true">▥</span> SCADA<span>Lattice</span></strong><span className="current">Projects</span></header>
     <main>
-      <h1>Projects</h1><p>Your industrial processes, connected in one place.</p>
+      <div className="page-heading"><h1>Projects</h1><button className="primary" onClick={() => setPanel({ kind: 'create' })}>+ New project</button></div><p>Your industrial processes, connected in one place.</p>
+      {notice && <p role="status">{notice}</p>}
       <section className="metrics" aria-label="Workspace overview">
         {['Total projects', 'Running instances', 'Active alarms', 'Events today'].map((label, index) =>
           <div className="metric" key={label}><span className={'icon i' + index} aria-hidden="true">{['▦','∿','△','◇'][index]}</span><div>{label}<b>{index === 0 && state.kind === 'ready' ? state.projects.length.toString().padStart(2, '0') : '—'}</b><small>{index === 0 ? 'Across your workspace' : 'Data unavailable'}</small></div></div>)}
@@ -41,10 +47,19 @@ export default function App() {
       {state.kind === 'error' && <div role="alert"><p>{state.message}</p><button onClick={() => { setState({ kind: 'loading' }); retry(attempt + 1) }}>Retry</button></div>}
       {state.kind === 'ready' && !visible.length && <p role="status">{state.projects.length ? 'No projects match your search.' : 'No projects yet.'}</p>}
       <section className="grid" aria-label="Projects">{visible.map(p => <article key={p.projectId}>
-        <div className="status"><span className="icon" aria-hidden="true">∿</span>{p.status}</div><h2>{p.name}</h2>
+        <div className="status"><span className="icon" aria-hidden="true">∿</span>{p.status}</div><h2><button className="project-link" onClick={() => setPanel({ kind: 'details', id: p.projectId })}>{p.name}</button></h2>
         <p>Created <time dateTime={p.createdAt}>{date.format(new Date(p.createdAt))}</time></p>
         <footer><span>Config v{p.configVersion}</span><span>Updated {date.format(new Date(p.updatedAt))}</span></footer>
       </article>)}</section>
+      {panel && <ProjectDialog title={panel.kind === 'create' ? 'New project' : 'Project details'} onClose={() => setPanel(undefined)}>
+        {panel.kind === 'create' ? <CreateProjectForm onRefresh={() => retry(n => n + 1)} onCreated={result => {
+          setNotice('Project created · ' + result.projectId + ' · Version ' + result.configVersion)
+          search('')
+          retry(n => n + 1)
+          setPanel({ kind: 'details', id: result.projectId })
+        }} /> : <ProjectHistory key={panel.id} id={panel.id} />}
+      </ProjectDialog>}
     </main>
   </>
 }
+

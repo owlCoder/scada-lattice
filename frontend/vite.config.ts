@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { nameError } from './src/projects/name.ts'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import type { ProjectSummary } from './src/projects/api.ts'
@@ -20,13 +22,61 @@ export default defineConfig(({ mode }) => {
       apply: 'serve',
       configureServer(server) {
         if (env.SC01_API_TARGET) return
-        server.middlewares.use((req, res, next) => {
-          if (req.method !== 'GET' || req.url?.split('?')[0] !== '/api/v1/projects') return next()
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ projects }))
+        const requests = new Map<string, ProjectSummary>()
+        server.middlewares.use(async (req, res, next) => {
+          const path = req.url?.split('?')[0]
+          const base = '/api/v1/projects'
+          function send(status: number, body: unknown) {
+            res.writeHead(status, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify(body))
+          }
+          function reject(status: number, code: string, details: Record<string, string>) {
+            send(status, { error: { code, details, correlationId: randomUUID() } })
+          }
+          if (path === base && req.method === 'GET') return send(200, { projects })
+          if (path?.startsWith(base + '/') && req.method === 'GET') {
+            const project = projects.find(item => path === base + '/' + item.projectId)
+            if (!project) return reject(404, 'NOT_FOUND', {})
+            const start = Date.parse(project.createdAt)
+            const duration = Date.parse(project.updatedAt) - start
+            const versions = Array.from({ length: project.configVersion }, (_, index) => ({
+              version: index + 1,
+              changedBy: 'demo-user',
+              occurredAt: new Date(start + duration * index / Math.max(1, project.configVersion - 1)).toISOString(),
+              reason: index === 0 ? 'CREATED' : 'CONFIG_CHANGED',
+            }))
+            return send(200, { ...project, ownerId: 'demo-user', versions })
+          }
+          if (path !== base || req.method !== 'POST') return next()
+          const key = req.headers['idempotency-key']
+          if (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)) {
+            return reject(400, 'VALIDATION_ERROR', { reasonCode: 'IDEMPOTENCY_KEY_INVALID' })
+          }
+          let name: string
+          try {
+            const chunks: Buffer[] = []
+            for await (const chunk of req) chunks.push(Buffer.from(chunk))
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+            name = typeof body?.name === 'string' ? body.name.trim() : ''
+          } catch {
+            return reject(400, 'VALIDATION_ERROR', {})
+          }
+          if (nameError(name)) return reject(400, 'VALIDATION_ERROR', { domainCode: 'PROJECT_NAME_INVALID' })
+          let project = requests.get(key)
+          if (project && project.name !== name) return reject(409, 'CONFLICT', { reasonCode: 'IDEMPOTENCY_CONFLICT' })
+          if (!project) {
+            if (projects.some(item => item.name === name)) return reject(409, 'CONFLICT', { domainCode: 'DUPLICATE_PROJECT_NAME' })
+            const now = new Date().toISOString()
+            project = { projectId: randomUUID(), name, configVersion: 1, status: 'Active', createdAt: now, updatedAt: now }
+            projects.push(project)
+            requests.set(key, project)
+          }
+          res.setHeader('Location', base + '/' + project.projectId)
+          send(201, { projectId: project.projectId, configVersion: 1, status: 'CREATED' })
         })
       },
     }],
     server: { proxy: env.SC01_API_TARGET ? { '/api': env.SC01_API_TARGET } : undefined },
   }
 })
+

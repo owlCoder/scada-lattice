@@ -31,3 +31,16 @@ footer{display:flex;justify-content:space-between;gap:10px;border-top:1px solid 
 button,select{cursor:pointer}
 @media(max-width:900px){.metrics,.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.grid{grid-template-columns:1fr}.metric{padding:12px;gap:8px}.metric .icon{display:none}header{gap:2rem}.toolbar input{width:100%}}
+.page-heading, .dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.primary { background: #24d5ce; color: #071519; border-color: transparent; font-weight: 600; }
+.project-link { padding: 0; border: 0; color: inherit; text-align: left; overflow-wrap: anywhere; }
+.project-link:hover { color: #24d5ce; }
+dialog { width: min(440px, 90vw); max-height: 85vh; box-sizing: border-box; border: 1px solid #31505e; border-radius: 12px; background: #0d1922; color: inherit; padding: 24px; }
+dialog::backdrop { background: #03090ec9; }
+.dialog-heading { margin-bottom: 20px; }
+.dialog-heading h2 { margin: 0; }
+dialog input { display: block; margin: 8px 0 16px; padding: 10px; width: 100%; border: 1px solid #31505e; border-radius: 6px; background: #081218; }
+dialog [role="alert"] { color: #ffabb0; margin-bottom: 12px; }
+dialog dt, dialog li small { display: block; color: #a4bac5; }
+dialog dd { margin: 4px 0 12px; overflow-wrap: anywhere; }
+dialog li { margin-bottom: 10px; }
