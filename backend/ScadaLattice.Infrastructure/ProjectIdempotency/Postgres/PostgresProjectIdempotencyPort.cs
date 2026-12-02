@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.Projects;
+using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Infrastructure.ProjectRepository.Postgres;
 
@@ -128,6 +129,7 @@ public sealed class PostgresProjectIdempotencyPort : IProjectIdempotencyPort
         {
             ProjectAction.Create when typeof(TResult) == typeof(CreateProjectResult) => ("CREATE", "sc01.create-result/1"),
             ProjectAction.Copy when typeof(TResult) == typeof(CopyProjectResult) => ("COPY", "sc01.copy-result/1"),
+            ProjectAction.Import when typeof(TResult) == typeof(ImportProjectResult) => ("IMPORT", "sc01.import-result/1"),
             _ => throw new ArgumentException("Unsupported project action or result contract.", nameof(action))
         };
     }
@@ -138,6 +140,7 @@ public sealed class PostgresProjectIdempotencyPort : IProjectIdempotencyPort
         {
             CreateProjectResult created => created.ProjectId != Guid.Empty && created.ConfigVersion == 1,
             CopyProjectResult copied => copied.ProjectId != Guid.Empty && copied.ConfigVersion == 1,
+            ImportProjectResult imported => imported.ProjectId != Guid.Empty && imported.ConfigVersion == 1,
             _ => false
         };
         if (!valid)

@@ -1,7 +1,7 @@
 namespace ScadaLattice.Application.Projects;
 
 /// <summary>
-/// Coordinates repeat-safe execution of project creation and copying.
+/// Coordinates repeat-safe execution of project creation, copying and import.
 /// </summary>
 public interface IProjectIdempotencyPort
 {
@@ -16,7 +16,7 @@ public interface IProjectIdempotencyPort
     /// the project write and the saved result atomically so a restart cannot cause a duplicate effect.
     /// </remarks>
     /// <param name="userId">Authenticated caller identifier.</param>
-    /// <param name="action">Create or Copy; each action has a separate key scope.</param>
+    /// <param name="action">Create, Copy or Import; each action has a separate key scope.</param>
     /// <param name="idempotencyKey">Validated key supplied by the caller.</param>
     /// <param name="requestFingerprint">
     /// Stable fingerprint of the normalized request data, including the source project ID for Copy.

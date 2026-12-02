@@ -12,5 +12,11 @@ public enum ProjectAction
     Read,
 
     /// <summary>Copy an existing source project; creating the destination also requires Create.</summary>
-    Copy
+    Copy,
+
+    /// <summary>Export a visible project's configuration; the caller must also be allowed to Read it.</summary>
+    Export,
+
+    /// <summary>Import a project from an export file; creating the new project also requires Create.</summary>
+    Import
 }

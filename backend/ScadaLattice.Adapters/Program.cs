@@ -5,6 +5,7 @@ using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.Projects;
+using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
@@ -26,6 +27,10 @@ builder.Services.AddScoped<CreateProjectHandler>();
 builder.Services.AddScoped<CopyProjectHandler>();
 builder.Services.AddScoped<GetProjectHandler>();
 builder.Services.AddScoped<ListProjectsHandler>();
+builder.Services.AddScoped<ProjectTransferService>();
+builder.Services.AddScoped<IProjectConfigurationCopyPort, ProjectConfigurationCopyService>();
+builder.Services.AddScoped<ExportProjectHandler>();
+builder.Services.AddScoped<ImportProjectHandler>();
 
 var projectStorage = builder.Configuration["Projects:Storage"]
     ?? (builder.Environment.IsDevelopment() ? "InMemory" : "Postgres");

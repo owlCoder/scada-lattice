@@ -18,13 +18,15 @@ if (-not $document.openapi -or -not $document.components.schemas) {
     throw 'The endpoint did not return an OpenAPI document.'
 }
 
-# Export only member 2's four operations from the shared API.
+# Export only the SC-01 project operations from the shared API.
 $selectedPaths = [ordered]@{}
 $operations = @(
     @{ Path = '/api/v1/projects'; Method = 'post' },
     @{ Path = '/api/v1/projects'; Method = 'get' },
     @{ Path = '/api/v1/projects/{id}'; Method = 'get' },
-    @{ Path = '/api/v1/projects/{id}/copy'; Method = 'post' }
+    @{ Path = '/api/v1/projects/{id}/copy'; Method = 'post' },
+    @{ Path = '/api/v1/projects/{id}/export'; Method = 'get' },
+    @{ Path = '/api/v1/projects/import'; Method = 'post' }
 )
 foreach ($item in $operations) {
     $operation = $document.paths.($item.Path).($item.Method)
