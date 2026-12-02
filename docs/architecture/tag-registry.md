@@ -1,6 +1,6 @@
 # Model tagova i registar signala
 
-Deo SC-04, član 1. Pokriva tipizirani tag (entitet 4.1 `TagDefinition`), očitavanje (`TagReading`), identitet signala, i registar definicija.
+Deo SC-04, član 1. Pokriva tipizirani tag (entitet 4.1 `TagDefinition`), očitavanje (`TagReading`), identitet signala, registar definicija i sekciju `"tags"` za izvoz, uvoz i kopiranje projekta.
 
 Ovaj deo ne prima telemetriju, ne računa kvalitet i ne čuva očitavanja. To rade članovi 2, 3 i 4 nad tipovima opisanim ovde.
 
@@ -10,6 +10,7 @@ Ovaj deo ne prima telemetriju, ne računa kvalitet i ne čuva očitavanja. To ra
 | --- | --- |
 | model, pravila, portovi, izuzeci | `backend/ScadaLattice.Domain/Tags/` |
 | memorijski registar i registracija servisa | `backend/ScadaLattice.Infrastructure/TagRegistry/` |
+| sekcija `"tags"` (`TagsConfigSection`) i njen format | `backend/ScadaLattice.Application/Tags/` |
 | testovi i zajednički primeri | `tests/ScadaLattice.TagTests/` |
 
 Domen ne referencira bazu, HTTP ni ORM.
@@ -102,11 +103,118 @@ Registar vraća `null` umesto `TagNotFoundException`. Izuzetak bacaju slučajevi
 // Samo InMemory grana (Development), uz AddInMemoryProjectRepository.
 services.AddInMemoryProjectRepository();
 services.AddInMemoryTagRegistry();   // ITagRegistry i ITagLookup (ista instanca), učesnik u transakciji
+services.AddTagsConfigSection();     // sekcija "tags"; posle sekcije instanci, pre sekcije ekrana
 ```
 
-**Registracija važi samo za InMemory granu.** Postgres registar tagova još ne postoji i čeka člana 4. Uz Postgres skladište projekata memorijski tagovi ne bi ušli u transakciju baze, pa bi neuspeli uvoz ili kopiranje ostavio tagove. Postgres grana zato za sada ne registruje registar.
+**Obe registracije važe samo za InMemory granu.** Postgres registar tagova još ne postoji i čeka člana 4. Uz Postgres skladište projekata memorijski tagovi ne bi ušli u transakciju baze, pa bi neuspeli uvoz ili kopiranje ostavio tagove. Postgres grana zato za sada ne registruje ni registar ni sekciju.
+
+`AddTagsConfigSection` baca `InvalidOperationException` ako `ITagRegistry` nije registrovan pre nje. Dvostruki poziv nema efekta.
 
 Registracija još nije u `Program.cs`, da ne bude konflikta sa granom `sc01`.
+
+## Sekcija `"tags"` (izvoz, uvoz, kopiranje)
+
+`TagsConfigSection` implementira `IProjectConfigSection` iz SC-01 (`docs/contracts/project-export.md`). Prenosi **samo definicije tagova**. Telemetrija, očitavanja i redovi CSV skupova nikad nisu deo sekcije.
+
+JSON Schema 2020-12 podataka sekcije je `contracts/project-export/sections/tags.schema.json`, a validan primer je `contracts/project-export/sections/examples/tags.valid.json`. Šema ne može da izrazi sva pravila (jedinstvenost ključa u izvoru, jednu vrstu po izvoru, `min < max`, dužinu jedinice posle skraćivanja), pa je čitač platforme merodavan. `TagsSectionContractTests` drže šemu i primer usklađenim sa kodom.
+
+### Format, `name: "tags"`, `version: "1.0"`
+
+```json
+{
+  "tags": [
+    {
+      "id": "3f0c8a1e-6b1d-4c4e-9a51-0f2b7d1e9c10",
+      "sourceKind": "simulator",
+      "sourceId": "a1a1a1a1-0000-4000-8000-00000000000a",
+      "key": "level",
+      "type": "float",
+      "access": "read",
+      "unit": "%",
+      "min": 0,
+      "max": 100
+    }
+  ]
+}
+```
+
+| Polje | Obavezno | Sadržaj |
+| --- | --- | --- |
+| `id` | da | `TagId`, Guid u obliku `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` |
+| `sourceKind` | da | `simulator` ili `csv` |
+| `sourceId` | da | Guid izvora, isti oblik |
+| `key` | da | ključ po `TagKeyRules` |
+| `type` | da | `float`, `integer` ili `boolean` |
+| `access` | da | `read` ili `readwrite` |
+| `unit` | ne | tekst ili `null`; izostavlja se kad ne postoji |
+| `min`, `max` | ne | konačan broj ili `null`; za `integer` ceo broj bez razlomka i eksponenta, čitan i pisan tačno kao `long`; izostavljaju se kad ne postoje |
+
+- **`projectId` se ne zapisuje.** Tag dobija odredišni projekat, pa sekcija nikad ne prijavljuje `ProjectReferences`.
+- **Izvoz** je sortiran po `sourceId`, pa po `key`. Isti projekat zato uvek daje isti sadržaj sekcije. Checksum fajla nije isti, jer u njega ulazi i `exportedAt`.
+- **Čitanje je strogo.** Nepoznato ili ponovljeno polje, pogrešan JSON tip i svako pravilo modela iz odeljka „Pravila” prijavljuju se kao `SectionIssue` sa putanjom (`$.tags[3].unit`). Poruke ne sadrže poslatu vrednost. Polja telemetrije (`value`, `quality`, `sequence`) su nepoznata polja.
+- **U istom fajlu proverava se i:** isti `key` dva puta u istom izvoru (`$.tags[i].key`), isti `sourceId` sa dve vrste (`$.tags[i].sourceKind`) i isti `id` dva puta (`$.tags[i].id`, deklariše se samo jednom).
+
+### Šta sekcija prijavljuje
+
+| `SectionManifest` | Sadržaj |
+| --- | --- |
+| `DeclaredIds` | `("tag", id)` za svaki ispravan tag, Id u obliku `"D"` malim slovima |
+| `References` | prazno, vidi „Izvor” |
+| `ProjectReferences` | prazno |
+| `Issues` | greške sadržaja; bilo koja odbija ceo uvoz (`SECTION_INVALID`) |
+
+`Describe` ne čita i ne upisuje registar. Sve što bi `ImportAsync` odbio, `Describe` unapred prijavljuje kao `Issue`. To je važno jer `ImportProjectHandler` izuzetke tagova ne prepoznaje kao odbijanje, pa bi završili kao 500.
+
+### Uvoz
+
+- Svaki tag dobija `idMap.Map("tag", id)`, a izvor dobija `idMap.Map("instance", sourceId)` za simulator, odnosno `idMap.Map("dataset", sourceId)` za CSV. `Key` i ostali atributi ostaju isti, pa telemetrija nove instance pronalazi novi tag po istom ključu.
+- Svi tagovi se upisuju jednim `ITagRegistry.AddAsync`, dakle sve ili ništa.
+- Sekcija **ne otvara transakciju.** Radi u transakciji pozivaoca. U memoriji je `InMemoryTagStore` učesnik u `InMemoryUnitOfWork`, pa neuspeli uvoz ili kopiranje vraća i tagove. Buduća Postgres implementacija registra ulazi u istu transakciju preko `ProjectDbTransactionAccessor`; sekcija ne zna za skladište.
+- Sekcija ne menja `ConfigVersion` ni izvornog ni odredišnog projekta.
+
+### Izvor
+
+Izvor se **mapira preko `IIdMap`, ali se ne prijavljuje kao referenca.** `IdMap` za isti kind i stari Id uvek vraća isti novi Id, bez obzira koja sekcija ga prva zatraži. Kad SC-02 doda sekciju instanci i pozove `Map("instance", stariId)`, dobiće isti Id koji su tagovi već dobili, pa veza ostaje.
+
+Prijava reference `("instance", sourceId)` bi sada oborila svaki uvoz sa `DANGLING_REFERENCE`, jer instance još niko ne deklariše. Kad SC-02 isporuči sekciju, `Describe` dobija `References: ("instance", sourceId)` za simulatorske izvore, a **verzija sekcije raste na `"2.0"`**. Posle toga se fajl sa sekcijom `tags` verzije `"1.0"` odbija greškom verzije: `ProjectTransferService` ga prijavljuje kao `UNKNOWN_SECTION` (422) sa `sectionPath`, pre bilo kakvog upisa. Stari format ne podržavamo, jer smo u razvoju.
+
+**CSV:** tagovi CSV izvora se izvoze i izvor se mapira kroz `"dataset"`. Ekrani i alarmi vezani za te tagove tako ostaju povezani. Sam skup (redovi) se ne prenosi. Dok SC-11 nema sekciju sa opisom skupa, novi projekat ima CSV tagove bez vrednosti.
+
+### Kind-ovi za `IIdMap` i `ConfigReference`
+
+| Kind | Šta | Ko deklariše |
+| --- | --- | --- |
+| `"tag"` | tag | sekcija `"tags"` (SC-04) |
+| `"instance"` | instanca simulatora | sekcija instanci (SC-02) |
+| `"dataset"` | CSV skup | sekcija skupova (SC-11), ako je bude |
+
+Id u `ConfigReference` je uvek Guid u obliku `"D"`, malim slovima (`Guid.ToString("D")`). Konstante su `TagsConfigSection.TagKind`, `InstanceKind` i `DatasetKind`.
+
+### Redosled registracije
+
+Sekcije se izvoze i uvoze redom registracije. Provera referenci ne zavisi od redosleda, ali redosled upisa je bitan za strane ključeve u bazi:
+
+```csharp
+// SC-02: sekcija instanci
+services.AddTagsConfigSection();   // SC-04
+// SC-05: sekcija ekrana
+```
+
+## Dogovori za druge timove
+
+**SC-02**
+1. Kind instance je `"instance"`, a `ConfigReference.Id` je Guid u obliku `"D"`.
+2. **Pri uvozu i kopiranju sekcija instanci ne registruje tagove iz manifesta.** Tagove u prenosu daje samo sekcija `"tags"`; inače dolazi do `DuplicateTagException`.
+3. Sekcija instanci se registruje pre `"tags"`. Kad postoji, SC-04 dodaje `References ("instance", sourceId)` za simulatorske izvore i podiže verziju sekcije `tags` na `"2.0"`. Fajlovi sa `tags` `"1.0"` se tada odbijaju greškom verzije.
+4. Brisanje instance poziva `ITagRegistry.RemoveSourceAsync`.
+
+**SC-05**
+1. Ekran upućuje na tag kao `References ("tag", tagId)` i mapira ga preko `idMap.Map("tag", stariId)`.
+2. Sekcija ekrana se registruje posle `"tags"`.
+3. Vezivanje po paru `instanceId`+`key` koristi isti kind `"instance"`.
+
+**SC-11**
+1. Kind skupa je `"dataset"`. Sekcija sa opisom skupa je opciona; bez nje CSV tagovi u kopiji nemaju vrednosti.
 
 ## Testovi
 
@@ -117,6 +225,15 @@ dotnet test tests/ScadaLattice.TagTests
 - `Domain/`: pravila ključa, definicije, opsega, vrednosti, očitavanja i tokena, bez baze i weba.
 - `Registry/TagRegistryContractTests`: ugovor registra. `InMemoryTagRegistryTests` ga pokreće nad memorijom, a buduća Postgres implementacija nasleđuje isti skup (ARH-05).
 - `Registry/InMemoryTagTransactionTests` i `TagRegistryRegistrationTests`: vraćanje tagova kroz `InMemoryUnitOfWork` i registracija servisa.
+- `Transfer/`: sekcija `"tags"`:
+  - izvoz;
+  - `Describe` sa svim slučajevima `Issue` i registrom koji baca izuzetak na svaki poziv;
+  - uvoz sa novim Id-jevima;
+  - round-trip kroz pravi izvozni fajl;
+  - vraćanje neuspelog uvoza;
+  - kopiranje;
+  - pun tok kroz SC-01 handlere (izvoz, uvoz, ponovljen uvoz, kopiranje, neuspelo kopiranje i uvoz);
+  - usklađenost šeme i primera iz `contracts/project-export/sections/` sa kodom.
 
 ## Za ostale članove SC-04
 
@@ -155,7 +272,7 @@ Svi pišu testove u `tests/ScadaLattice.TagTests`, u svom folderu (`Telemetry/`,
    - da li se `sequence` broji po instanci ili po tagu;
    - da li `receivedAt` postavlja platforma (preporuka: da);
    - da li simulator sme da pošalje `STALE`.
-5. Sekcija instanci za izvoz ima kind `"instance"` i registruje se pre sekcije `"tags"`.
+5. Sekcija instanci i izvoz: vidi „Dogovori za druge timove”.
 
 **SC-05 (vezivanje ekrana)**
 1. Vezivanje za `TagId` (`Guid`) preživljava uvoz kroz `IIdMap`. Par `instanceId`+`tagId` iz `screen-01.json` editor prevodi preko `FindAsync`.
@@ -165,7 +282,7 @@ Svi pišu testove u `tests/ScadaLattice.TagTests`, u svom folderu (`Telemetry/`,
 **SC-01 (greške i prenos)**
 1. `ApiExceptionMapper` ne poznaje `TagException` i vraća 500. Predlog mapiranja je u tabeli izuzetaka.
 2. `ApiStatusCodePages` radi samo za `/api/v1/projects`.
-3. Zajednički spisak kind-ova za `IIdMap`: `"instance"`, `"tag"`, `"screen"`, …
+3. Kind-ovi `"tag"`, `"instance"` i `"dataset"` su dogovoreni (vidi „Kind-ovi za `IIdMap`”). Ostali, npr. `"screen"`, dodaju se na isti spisak.
 
 **SC-11 (CSV reprodukcija)**
 1. Da li CSV skup ima sopstvene tagove (`SourceKind.Csv`), kako ovaj model pretpostavlja, ili upisuje u tagove postojeće instance?

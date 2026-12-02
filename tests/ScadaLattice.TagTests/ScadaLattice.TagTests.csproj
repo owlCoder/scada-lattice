@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\backend\ScadaLattice.Application\ScadaLattice.Application.csproj" />
     <ProjectReference Include="..\..\backend\ScadaLattice.Domain\ScadaLattice.Domain.csproj" />
     <ProjectReference Include="..\..\backend\ScadaLattice.Infrastructure\ScadaLattice.Infrastructure.csproj" />
   </ItemGroup>

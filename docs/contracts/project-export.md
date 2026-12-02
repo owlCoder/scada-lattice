@@ -11,6 +11,7 @@ Ovaj modul ne zna sadržaj tagova, ekrana, alarma ni instanci. Svaki modul izvoz
 | format, čitanje, upis, prenos, slučajevi korišćenja | `backend/ScadaLattice.Application/ProjectTransfer/` |
 | REST | `backend/ScadaLattice.Adapters/Rest/ProjectTransfer/` |
 | šema i primeri fajla | `contracts/project-export/` |
+| šema i primer podataka sekcije `tags` (SC-04) | `contracts/project-export/sections/tags.schema.json` |
 | testovi | `tests/ScadaLattice.ProjectTests/ProjectTransfer/` |
 
 ## API
