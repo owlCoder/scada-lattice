@@ -57,6 +57,9 @@ internal sealed class RecordingTagRegistry : ITagRegistry
         }
     }
 
+    /// <summary>How many times <see cref="AddAsync"/> was called.</summary>
+    public int AddCalls { get; private set; }
+
     public Task<TagDefinition?> GetAsync(Guid projectId, Guid tagId, CancellationToken cancellationToken = default) =>
         _inner.GetAsync(projectId, tagId, cancellationToken);
 
@@ -73,6 +76,7 @@ internal sealed class RecordingTagRegistry : ITagRegistry
     {
         lock (_addedTo)
         {
+            AddCalls++;
             _addedTo.AddRange(tags.Select(tag => tag.ProjectId));
         }
 
