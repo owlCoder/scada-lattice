@@ -13,7 +13,7 @@
     "parameters": {
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/key" },
-      "additionalProperties": { "type": ["number", "boolean"] }
+      "additionalProperties": { "type": "number" }
     },
     "tags": {
       "type": "array",
