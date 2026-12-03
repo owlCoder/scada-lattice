@@ -1,3 +1,4 @@
+using ScadaLattice.Application.Tags;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Simulators.Sdk;
@@ -17,19 +18,22 @@ public sealed class RegisterInstanceHandler
     private readonly IProjectLookup _projects;
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
+    private readonly SimulatorTagRegistrar _tags;
 
     public RegisterInstanceHandler(
         ISimulatorCatalog catalog,
         ISimulatorInstanceRepository instances,
         IProjectLookup projects,
         IUnitOfWork unitOfWork,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        SimulatorTagRegistrar tags)
     {
         _catalog = catalog;
         _instances = instances;
         _projects = projects;
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
+        _tags = tags;
     }
 
     public async Task<RegisterInstanceResult> HandleAsync(
@@ -53,6 +57,9 @@ public sealed class RegisterInstanceHandler
         // 3. The simulator must be available.
         var factory = _catalog.Find(command.DefinitionId)
             ?? throw new UnknownSimulatorDefinitionException();
+
+        // Its manifest tags must fit the tag model (SC-04), so a bad manifest fails before the first write.
+        SimulatorTagRegistrar.Validate(factory.Manifest.Tags);
 
         // 4. Name and parameters must be acceptable.
         var parameters = RequireParameters(factory, command.Parameters);
@@ -82,6 +89,8 @@ public sealed class RegisterInstanceHandler
                         token)
                     .ConfigureAwait(false);
 
+                // Tags first: the tag store rolls back with the unit of work, the in-memory instance store does not.
+                await _tags.RegisterAsync(instance.ProjectId, instance.Id, factory.Manifest.Tags, token).ConfigureAwait(false);
                 await _instances.AddAsync(instance, token).ConfigureAwait(false);
             },
             cancellationToken).ConfigureAwait(false);

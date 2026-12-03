@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tags.schema.json",
+  "title": "SCADALattice tags section data, section version 1.0",
+  "description": "The data object of the section {\"name\": \"tags\", \"version\": \"1.0\"} in a project export file. It holds tag definitions only; telemetry and readings are never part of it. Rules that this schema cannot express are checked by the platform, which is authoritative: a key is unique per source, a source has one kind, ids are unique, min is below max, the unit has at most 16 characters after trimming, and integer bounds are plain whole numbers without fraction or exponent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tags"],
+  "properties": {
+    "tags": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/tag" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "description": "Guid in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx, not empty.",
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+      "not": { "const": "00000000-0000-0000-0000-000000000000" }
+    },
+    "tag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sourceKind", "sourceId", "key", "type", "access"],
+      "properties": {
+        "id": {
+          "description": "Tag id. Mapped to a new id on import (id map kind \"tag\").",
+          "$ref": "#/$defs/id"
+        },
+        "sourceKind": {
+          "description": "simulator: sourceId is a simulator instance (id map kind \"instance\"). csv: sourceId is a CSV dataset (id map kind \"dataset\").",
+          "enum": ["simulator", "csv"]
+        },
+        "sourceId": {
+          "$ref": "#/$defs/id"
+        },
+        "key": {
+          "description": "Text tag id used by manifests and telemetry. Case-sensitive, never trimmed, unique per source.",
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,63}$"
+        },
+        "type": {
+          "enum": ["float", "integer", "boolean"]
+        },
+        "access": {
+          "enum": ["read", "readwrite"]
+        },
+        "unit": {
+          "type": ["string", "null"],
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]*$"
+        },
+        "min": {
+          "type": ["number", "null"]
+        },
+        "max": {
+          "type": ["number", "null"]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "integer" } } },
+          "then": {
+            "properties": {
+              "min": { "type": ["integer", "null"] },
+              "max": { "type": ["integer", "null"] }
+            }
+          }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "boolean" } } },
+          "then": {
+            "properties": {
+              "unit": { "type": "null" },
+              "min": { "type": "null" },
+              "max": { "type": "null" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
