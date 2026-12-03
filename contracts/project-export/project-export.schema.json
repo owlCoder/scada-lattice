@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "project-export.schema.json",
+  "title": "SCADALattice project export, schema version 1.0",
+  "description": "Envelope of a project export file. Section data is defined by the module that owns the section. Format and schemaVersion are checked first; a file with another schemaVersion is rejected as unsupported.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schemaVersion", "exportedAt", "source", "sections", "checksum"],
+  "properties": {
+    "format": {
+      "const": "scadalattice-project"
+    },
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "exportedAt": {
+      "description": "UTC export time with offset Z or +00:00.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|\\+00:00)$"
+    },
+    "source": {
+      "description": "Project the file was exported from. It never determines the owner of an imported project.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectId", "name", "configVersion"],
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "configVersion": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "sections": {
+      "description": "Configuration sections. Section names are unique within a file.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "version", "data"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "checksum": {
+      "description": "SHA-256 of the compact canonical form of all other fields, as lowercase hex.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

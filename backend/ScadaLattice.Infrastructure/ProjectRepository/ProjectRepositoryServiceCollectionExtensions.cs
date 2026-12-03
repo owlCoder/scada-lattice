@@ -31,6 +31,7 @@ public static class ProjectRepositoryServiceCollectionExtensions
         services.AddDbContext<ProjectDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IProjectRepository, PostgresProjectRepository>();
         services.AddScoped<IUnitOfWork, PostgresUnitOfWork>();
+        services.AddScoped<ProjectDbTransactionAccessor>();
         services.AddScoped<IProjectLookup, ProjectLookup>();
         return services;
     }
