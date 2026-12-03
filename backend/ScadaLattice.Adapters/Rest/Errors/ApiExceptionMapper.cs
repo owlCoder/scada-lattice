@@ -1,6 +1,7 @@
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Domain.Project;
+using ScadaLattice.Domain.Tags;
 
 namespace ScadaLattice.Adapters.Rest.Errors;
 
@@ -106,6 +107,11 @@ public static class ApiExceptionMapper
                 StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
                 transferError.Message, correlationId,
                 TransferDetails(transferError)),
+
+            TagException tagError => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The operation violates a tag rule.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = tagError.Code }),
 
             BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",

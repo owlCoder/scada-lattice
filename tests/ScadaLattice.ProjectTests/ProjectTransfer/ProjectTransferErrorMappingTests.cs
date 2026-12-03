@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Domain.Tags;
 
 namespace ScadaLattice.ProjectTests.ProjectTransfer;
 
@@ -104,6 +105,28 @@ public sealed class ProjectTransferErrorMappingTests
         Assert.Equal(
             new[] { ("items", "$.items[0].id"), ("links", "$.links[3]") },
             errors.Select(error => (error.GetProperty("section").GetString()!, error.GetProperty("path").GetString()!)));
+    }
+
+    [Fact]
+    public void Tag_rule_errors_return_422_domain_rule_with_their_code_and_a_generic_message()
+    {
+        var errors = new TagException[]
+        {
+            new InvalidTagDefinitionException("unit", "Unit 'lozinka-123' is invalid."),
+            new InvalidTagKeyException("Key 'lozinka-123' is invalid."),
+            new DuplicateTagException(Guid.NewGuid())
+        };
+
+        foreach (var exception in errors)
+        {
+            var (status, body) = Map(exception);
+
+            Assert.Equal(422, status);
+            Assert.Equal("DOMAIN_RULE", body.GetProperty("code").GetString());
+            Assert.Equal(exception.Code, body.GetProperty("details").GetProperty("domainCode").GetString());
+            Assert.Equal("The operation violates a tag rule.", body.GetProperty("message").GetString());
+            Assert.DoesNotContain("lozinka-123", body.GetRawText(), StringComparison.Ordinal);
+        }
     }
 
     [Fact]
