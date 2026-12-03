@@ -1,11 +1,15 @@
 using Microsoft.Extensions.DependencyInjection;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Application.Simulators;
 using ScadaLattice.Application.Tags;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Tags;
 using ScadaLattice.Infrastructure.ProjectRepository;
+using ScadaLattice.Infrastructure.SimulatorRegistry;
 using ScadaLattice.Infrastructure.TagRegistry;
 using ScadaLattice.Infrastructure.TagRegistry.InMemory;
+using ScadaLattice.Simulators.Sdk;
+using ScadaLattice.Simulators.Tank;
 using ScadaLattice.TagTests.Support;
 
 namespace ScadaLattice.TagTests.Registry;
@@ -63,5 +67,50 @@ public class TagRegistryRegistrationTests
         }));
 
         Assert.Empty(await registry.ListAsync(TagExamples.ProjectId));
+    }
+
+    [Fact]
+    public async Task In_memory_registration_provides_a_scoped_simulator_tag_registrar_over_the_same_registry()
+    {
+        using var provider = new ServiceCollection()
+            .AddInMemoryTagRegistry()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        using var scope = provider.CreateScope();
+
+        var registrar = scope.ServiceProvider.GetRequiredService<SimulatorTagRegistrar>();
+        await registrar.RegisterAsync(TagExamples.ProjectId, TagExamples.InstanceA, new TankModelFactory().Manifest.Tags);
+
+        Assert.Same(registrar, scope.ServiceProvider.GetRequiredService<SimulatorTagRegistrar>());
+        Assert.Equal(2, (await provider.GetRequiredService<ITagLookup>().ListAsync(TagExamples.ProjectId)).Count);
+    }
+
+    [Fact]
+    public async Task A_simulator_instance_registered_through_the_container_gets_its_tags()
+    {
+        using var provider = new ServiceCollection()
+            .AddSingleton(TimeProvider.System)
+            .AddInMemoryProjectRepository()
+            .AddInMemorySimulatorRegistry()
+            .AddSingleton<ISimulatorModelFactory, TankModelFactory>()
+            .AddScoped<RegisterInstanceHandler>()
+            .AddInMemoryTagRegistry()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        using var scope = provider.CreateScope();
+        var project = ScadaProject.Create(
+            TagExamples.ProjectId, "Postrojenje A", "owner-1", "owner-1", TagExamples.ReceivedAt, ProjectConfigChangeReason.Created);
+        await scope.ServiceProvider.GetRequiredService<IProjectRepository>().SaveAsync(project, ProjectConfigVersions.NotStored);
+
+        var result = await scope.ServiceProvider.GetRequiredService<RegisterInstanceHandler>().HandleAsync(new RegisterInstanceCommand(
+            TagExamples.ProjectId,
+            "tank-model",
+            "tank-01",
+            new TankModelFactory().Manifest.Parameters,
+            RegisterInstanceHandler.SupportedSchemaVersion,
+            "engineer-1"));
+
+        var level = await scope.ServiceProvider.GetRequiredService<ITagLookup>()
+            .FindAsync(TagExamples.ProjectId, result.InstanceId, TagExamples.LevelKey);
+        Assert.NotNull(level);
+        Assert.Equal(TagSourceKind.Simulator, level.SourceKind);
     }
 }

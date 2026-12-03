@@ -1,9 +1,11 @@
 using ScadaLattice.Application.Simulators;
+using ScadaLattice.Application.Tags;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
 using ScadaLattice.Infrastructure.SimulatorRegistry;
+using ScadaLattice.Infrastructure.TagRegistry.InMemory;
 using ScadaLattice.Simulators.Tank;
 
 namespace ScadaLattice.SimulatorTests.Registration;
@@ -26,7 +28,8 @@ public class RegisterInstanceHandlerTests
             _instances,
             new ProjectLookup(_projects),
             new InMemoryUnitOfWork(store),
-            TimeProvider.System);
+            TimeProvider.System,
+            new SimulatorTagRegistrar(new InMemoryTagRegistry(new InMemoryTagStore())));
 
         AddProject(_projectId, "Postrojenje A");
     }

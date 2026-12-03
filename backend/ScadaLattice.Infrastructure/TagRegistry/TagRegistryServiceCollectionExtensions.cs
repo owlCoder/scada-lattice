@@ -16,9 +16,10 @@ namespace ScadaLattice.Infrastructure.TagRegistry;
 public static class TagRegistryServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the in-memory tag registry under <see cref="ITagRegistry"/> and <see cref="ITagLookup"/> (one instance).
-    /// The store joins the in-memory project unit of work, so tags written in a failed import or copy are rolled back.
-    /// In-memory branch only.
+    /// Registers the in-memory tag registry under <see cref="ITagRegistry"/> and <see cref="ITagLookup"/> (one instance),
+    /// and <see cref="SimulatorTagRegistrar"/>, which the SC-02 instance registration needs.
+    /// The store joins the in-memory project unit of work, so tags written in a failed import, copy or instance
+    /// registration are rolled back. In-memory branch only.
     /// </summary>
     public static IServiceCollection AddInMemoryTagRegistry(this IServiceCollection services)
     {
@@ -27,6 +28,9 @@ public static class TagRegistryServiceCollectionExtensions
         services.AddSingleton<IInMemoryTransactionParticipant>(provider => provider.GetRequiredService<InMemoryTagStore>());
         services.AddSingleton<ITagRegistry, InMemoryTagRegistry>();
         services.AddSingleton<ITagLookup>(provider => provider.GetRequiredService<ITagRegistry>());
+
+        // Scoped, so it also fits a future scoped (database) registry.
+        services.TryAddScoped<SimulatorTagRegistrar>();
         return services;
     }
 
