@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ScadaLattice.Domain\ScadaLattice.Domain.csproj" />
+    <ProjectReference Include="..\ScadaLattice.Simulators.Sdk\ScadaLattice.Simulators.Sdk.csproj" />
   </ItemGroup>
 
 </Project>

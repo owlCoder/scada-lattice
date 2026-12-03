@@ -31,7 +31,7 @@ async function startImport(page, file, name) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/projects')
   await expect(page.getByRole('status').filter({ hasText: 'Loading projects' })).toHaveCount(0)
 })
 

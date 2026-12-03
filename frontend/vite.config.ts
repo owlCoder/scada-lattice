@@ -2,6 +2,7 @@ import { demoExport, readDemoExport } from './dev/transfer.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { nameError } from './src/projects/name.ts'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, loadEnv } from 'vite'
 import type { ProjectSummary } from './src/projects/types.ts'
 
@@ -18,7 +19,7 @@ const projects: ProjectSummary[] = names.map((name, index) => ({
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'SC01_')
   return {
-    plugins: [react(), {
+    plugins: [react(), tailwindcss(), {
       name: 'sc01-demo-project-list',
       apply: 'serve',
       configureServer(server) {

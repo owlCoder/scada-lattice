@@ -6,6 +6,10 @@ Course: Information Security of Infrastructure Systems, Faculty of Technical Sci
 
 ## ER Diagram
 [Link to ER Diagram](https://excalidraw.com/#room=4ec1cef5097a63f34463,4MOcx-Uqw4HcIHEm3dWiVA)
+
+## Design
+[Link to Figma design](https://www.figma.com/make/iQLFAmSLAgQ3RLFxawVvm7/Modern-React-Frontend?t=YYAqHIKh07wwEunB-1)
+
 ## Scope
 
 - Create SCADA projects with tags, HMI screens, alarms, and access permissions.
@@ -80,9 +84,11 @@ Open `backend/ScadaLattice.sln` in Visual Studio, set `ScadaLattice.Adapters` as
 
 ### 4. Frontend
 
+To set up and run the frontend for the first time, use the following commands:
+
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -90,7 +96,7 @@ Open `http://localhost:5173/`.
 
 ### SC-01 Projects
 
-From the repository root, run `npm --prefix frontend ci` and `npm --prefix frontend run dev`. The default development server uses in-memory demo projects. Set `SC01_API_TARGET` to the backend origin before starting Vite to use the real API. The normal API expects an authenticated identity from SC-12.
+From the repository root, run `npm --prefix frontend ci` and `npm --prefix frontend run dev`. Open `http://localhost:5173/projects`. The default development server uses in-memory demo projects. Set `SC01_API_TARGET` to the backend origin before starting Vite to use the real API. The normal API expects an authenticated identity from SC-12.
 
 Use **New project** to create a project. Select its name for its ID and version history. **Copy** creates a separate project. **Export** offers an HTML report for reading and a JSON file for importing. To try **Import**, select [Postrojenje A](examples/sc01/postrojenje-a.json). A successful import creates a new ID at version 1 with an `IMPORTED` history entry. Enter a different name when importing a project whose name you already own.
 
