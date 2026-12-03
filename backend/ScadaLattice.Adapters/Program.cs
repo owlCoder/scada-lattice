@@ -4,6 +4,7 @@ using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Application.Abstractions;
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Infrastructure.Development;
@@ -19,6 +20,7 @@ builder.Services.AddControllers();
 builder.Services.ConfigureOptions<ConfigureApiBehaviorOptions>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddScoped<ProjectMembershipService>();
 builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -91,6 +93,11 @@ app.UseStatusCodePages(ApiStatusCodePages.HandleAsync);
 
 if (app.Environment.IsDevelopment())
 {
+    if (app.Configuration.GetValue<bool>("Rbac:SeedDemoData"))
+    {
+        await ProjectAccessDemoSeed.SeedAsync(app.Services);
+    }
+
     app.UseSwagger();
     app.UseSwaggerUI();
 }

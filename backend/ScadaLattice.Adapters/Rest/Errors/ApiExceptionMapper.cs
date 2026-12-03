@@ -1,5 +1,7 @@
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Domain.AccessControl;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Tags;
 
@@ -36,6 +38,14 @@ public static class ApiExceptionMapper
             ProjectNotFoundException => Error(
                 StatusCodes.Status404NotFound, "NOT_FOUND",
                 "Project was not found.", correlationId),
+
+            UserNotFoundException => Error(
+                StatusCodes.Status404NotFound, "NOT_FOUND",
+                "User was not found.", correlationId),
+
+            InvalidProjectRoleException => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                "Project role is invalid.", correlationId),
 
             InvalidProjectNameException invalidName => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",

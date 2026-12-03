@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using ScadaLattice.Domain.AccessControl;
 using ScadaLattice.Domain.Project;
+using ScadaLattice.Infrastructure.AccessControl;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 
 namespace ScadaLattice.Infrastructure.ProjectRepository.Postgres;
@@ -17,9 +19,14 @@ public sealed class ProjectDbContext : DbContext
 
     public DbSet<ProjectIdempotencyRecord> ProjectIdempotencyRecords => Set<ProjectIdempotencyRecord>();
 
+    public DbSet<User> Users => Set<User>();
+
+    public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new ProjectIdempotencyRecordConfiguration());
+        ProjectAccessModel.Configure(modelBuilder);
 
         modelBuilder.Entity<ProjectRecord>(project =>
         {
