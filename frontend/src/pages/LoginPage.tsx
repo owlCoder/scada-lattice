@@ -2,22 +2,35 @@ import { useState } from "react";
 import Icon from "../components/ui/Icon";
 import { useNavigate } from "react-router-dom";
 import { Images } from "../constants/images";
+import { login, LoginError } from "../auth/api";
 
 export default function LoginPage() {
     const navigate = useNavigate();
-    const [email, setEmail] = useState<string>("pera@gmail.com");
-    const [password, setPassword] = useState<string>("pera123");
+    const [userId, setUserId] = useState<string>("");
+    const [password, setPassword] = useState<string>("");
     const [showPassword, setShowPassword] = useState<boolean>(false);
     const [error, setError] = useState<string>("");
+    const [busy, setBusy] = useState<boolean>(false);
 
-    const submit = (event: React.FormEvent) => {
+    const submit = async (event: React.FormEvent) => {
         event.preventDefault();
-        if (!email || !password) {
-            setError("Enter your email and password to continue.");
+        if (!userId.trim() || !password) {
+            setError("Enter your user ID and password to continue.");
             return;
         }
-        // login logic here, after that navigate to the dashboard
-        navigate("/dashboard");
+        setBusy(true);
+        setError("");
+        try {
+            await login(userId.trim(), password);
+            navigate("/dashboard");
+        } catch (failure) {
+            const message = failure instanceof LoginError ? failure.message : "Sign-in failed. Please try again.";
+            const reference = failure instanceof LoginError && failure.correlationId ? ` Reference: ${failure.correlationId}` : "";
+            setError(message + reference);
+            setPassword("");
+        } finally {
+            setBusy(false);
+        }
     };
 
     return (
@@ -42,36 +55,40 @@ export default function LoginPage() {
                     </h1>
                     <p>Sign in to your industrial workspace.</p>
                     <label className="field">
-                        <span>Email address</span>
+                        <span>User ID</span>
                         <input
-                            value={email}
-                            onChange={(event) => setEmail(event.target.value)}
-                            type="email"
-                            placeholder="you@company.com"
+                            id="login-user-id"
+                            value={userId}
+                            onChange={(event) => setUserId(event.target.value)}
+                            type="text"
+                            autoComplete="username"
+                            placeholder="e.g. sc12-operator"
                         />
                     </label>
                     <label className="field">
                         <span>Password</span>
                         <div className="password-field">
                             <input
+                                id="login-password"
                                 value={password}
                                 onChange={(event) => setPassword(event.target.value)}
                                 type={showPassword ? "text" : "password"}
+                                autoComplete="current-password"
                             />
-                            <button type="button" onClick={() => setShowPassword(!showPassword)}>
+                            <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword(!showPassword)}>
                                 <Icon name="eye" size={16} />
                             </button>
                         </div>
                     </label>
 
                     {error && (
-                        <div className="inline-error">
+                        <div className="inline-error" role="alert">
                             <Icon name="warning" size={15} />
                             {error}
                         </div>
                     )}
-                    <button className="button button--primary login-submit" type="submit">
-                        Log in <svg
+                    <button className="button button--primary login-submit" type="submit" disabled={busy}>
+                        {busy ? "Signing in…" : "Log in"} <svg
                             xmlns="http://www.w3.org/2000/svg"
                             width="20"
                             height="20"

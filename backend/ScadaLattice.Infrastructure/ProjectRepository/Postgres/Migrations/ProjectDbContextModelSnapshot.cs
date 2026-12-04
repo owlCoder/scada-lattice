@@ -65,6 +65,32 @@ namespace ScadaLattice.Infrastructure.ProjectRepository.Postgres.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ScadaLattice.Infrastructure.Authentication.UserCredentialRecord", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("password_hash");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_user_credentials");
+
+                    b.ToTable("user_credentials", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_credentials_hash", "char_length(password_hash) > 0");
+                        });
+                });
+
             modelBuilder.Entity("ScadaLattice.Infrastructure.ProjectIdempotency.Postgres.ProjectIdempotencyRecord", b =>
                 {
                     b.Property<string>("UserId")
@@ -235,6 +261,16 @@ namespace ScadaLattice.Infrastructure.ProjectRepository.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_project_memberships_users");
+                });
+
+            modelBuilder.Entity("ScadaLattice.Infrastructure.Authentication.UserCredentialRecord", b =>
+                {
+                    b.HasOne("ScadaLattice.Domain.AccessControl.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_credentials_users");
                 });
 
             modelBuilder.Entity("ScadaLattice.Infrastructure.ProjectRepository.Postgres.ProjectConfigVersionRecord", b =>
