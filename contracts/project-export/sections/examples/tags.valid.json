@@ -1,0 +1,54 @@
+{
+  "tags": [
+    {
+      "id": "3f0c8a1e-6b1d-4c4e-9a51-0f2b7d1e9c10",
+      "sourceKind": "simulator",
+      "sourceId": "a1a1a1a1-0000-4000-8000-00000000000a",
+      "key": "flow",
+      "type": "float",
+      "access": "read",
+      "unit": "m3/s",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "5b7e2c94-1d3a-4f0e-8c6b-2a9d4e7f1b20",
+      "sourceKind": "simulator",
+      "sourceId": "a1a1a1a1-0000-4000-8000-00000000000a",
+      "key": "level",
+      "type": "float",
+      "access": "read",
+      "unit": "%",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "7d2f4a6c-8e1b-4c3d-9f5a-3b6c8d0e2f30",
+      "sourceKind": "simulator",
+      "sourceId": "a1a1a1a1-0000-4000-8000-00000000000a",
+      "key": "pump.enabled",
+      "type": "boolean",
+      "access": "readwrite"
+    },
+    {
+      "id": "9e4a6c8b-0f2d-4e5b-8a7c-4d8e0f2a4b40",
+      "sourceKind": "simulator",
+      "sourceId": "a1a1a1a1-0000-4000-8000-00000000000a",
+      "key": "pump.starts",
+      "type": "integer",
+      "access": "read",
+      "min": 0
+    },
+    {
+      "id": "b16c8e0d-2a4f-4b7d-9c9e-5f0a2b4c6d50",
+      "sourceKind": "csv",
+      "sourceId": "c3c3c3c3-0000-4000-8000-00000000000c",
+      "key": "level",
+      "type": "float",
+      "access": "read",
+      "unit": "%",
+      "min": 0,
+      "max": 100
+    }
+  ]
+}

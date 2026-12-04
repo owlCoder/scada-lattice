@@ -22,6 +22,66 @@ namespace ScadaLattice.Infrastructure.ProjectRepository.Postgres.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ScadaLattice.Infrastructure.ProjectIdempotency.Postgres.ProjectIdempotencyRecord", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("user_id")
+                        .UseCollation("C");
+
+                    b.Property<string>("Action")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action")
+                        .UseCollation("C");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key")
+                        .UseCollation("C");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("RequestFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<string>("ResultContract")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("result_contract");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("result_json");
+
+                    b.HasKey("UserId", "Action", "IdempotencyKey")
+                        .HasName("pk_project_idempotency");
+
+                    b.ToTable("project_idempotency", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_project_idempotency_action", "action IN ('CREATE', 'COPY', 'IMPORT')");
+
+                            t.HasCheckConstraint("ck_project_idempotency_fingerprint", "request_fingerprint ~ '^[0-9A-F]{64}$'");
+
+                            t.HasCheckConstraint("ck_project_idempotency_key", "idempotency_key ~ '^[A-Za-z0-9._:-]{1,128}$'");
+
+                            t.HasCheckConstraint("ck_project_idempotency_result_contract", "char_length(result_contract) BETWEEN 1 AND 128 AND result_contract = btrim(result_contract)");
+
+                            t.HasCheckConstraint("ck_project_idempotency_result_object", "jsonb_typeof(result_json) = 'object'");
+
+                            t.HasCheckConstraint("ck_project_idempotency_user_id", "char_length(user_id) BETWEEN 1 AND 128 AND user_id = btrim(user_id)");
+                        });
+                });
+
             modelBuilder.Entity("ScadaLattice.Infrastructure.ProjectRepository.Postgres.ProjectConfigVersionRecord", b =>
                 {
                     b.Property<Guid>("ProjectId")

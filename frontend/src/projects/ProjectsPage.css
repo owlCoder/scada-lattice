@@ -1,0 +1,56 @@
+.sc01-projects{font-family:Inter,"Segoe UI",sans-serif;color:#e9f2f5;background:#080f15;color-scheme:dark}
+.sc01-projects,.sc01-projects *{box-sizing:border-box}
+.sc01-projects button,.sc01-projects input,.sc01-projects select{font:inherit}
+.sc01-projects :focus-visible{outline:2px solid #24d5ce;outline-offset:3px}
+.sc01-projects{min-height:100vh}
+.sc01-projects header,.sc01-projects .toolbar,.sc01-projects .metric,.sc01-projects article,.sc01-projects .toolbar label,.sc01-projects button{background:#0d1922;border:1px solid #263b48}
+.sc01-projects header{height:68px;display:flex;align-items:center;padding:0 2%;gap:5rem}
+.sc01-projects header strong{font-size:19px}
+.sc01-projects header strong span,.sc01-projects .status{color:#24d5ce}
+.sc01-projects .brand-icon,.sc01-projects .icon{display:inline-grid;place-items:center;border-radius:7px;background:#103037;color:#28d8d0}
+.sc01-projects .brand-icon{padding:3px 7px}
+.sc01-projects .current{border-left:1px solid #253d49;padding-left:24px;font-weight:600}
+.sc01-projects main{max-width:1920px;margin:auto;padding:28px clamp(16px,2.7vw,52px)}
+.sc01-projects h1{margin:0;font-size:28px}
+.sc01-projects p,.sc01-projects small,.sc01-projects footer{color:#9cb2c2}
+.sc01-projects p{margin:8px 0 24px}
+.sc01-projects .metrics,.sc01-projects .grid{display:grid;gap:14px}
+.sc01-projects .metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.sc01-projects .metric,.sc01-projects article,.sc01-projects .toolbar{border-radius:10px}
+.sc01-projects .metric{display:flex;gap:14px;padding:20px;font-size:13px;color:#b3c5ce}
+.sc01-projects .metric b,.sc01-projects .metric small{display:block}
+.sc01-projects .metric b{font-size:24px;color:#eef5f7;margin:8px 0}
+.sc01-projects .icon{width:36px;height:36px;font-size:22px}
+.sc01-projects .i1{color:#48db90}
+.sc01-projects .i2{color:#ff526e;background:#30202b}
+.sc01-projects .i3{color:#b294ff;background:#282537}
+.sc01-projects .toolbar{display:flex;align-items:center;gap:12px;padding:10px;margin:14px 0;flex-wrap:wrap}
+.sc01-projects .toolbar input,.sc01-projects .toolbar label,.sc01-projects button{padding:9px 12px;border-radius:6px;border:1px solid #31505e}
+.sc01-projects .toolbar input{background:#081218;width:min(340px,100%);max-width:100%}
+.sc01-projects select{background:#0d1922;border:0}
+.sc01-projects .toolbar small{margin-left:auto}
+.sc01-projects .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sc01-projects article{padding:20px;min-width:0}
+.sc01-projects .status{display:flex;align-items:center;gap:10px;font-size:12px}
+.sc01-projects h2{font-size:17px;margin-top:24px;overflow-wrap:anywhere}
+.sc01-projects article p,.sc01-projects footer{font-size:12px}
+.sc01-projects footer{display:flex;justify-content:space-between;gap:10px;border-top:1px solid #243946;padding-top:16px}
+.sc01-projects button,.sc01-projects select{cursor:pointer}
+@media(max-width:900px){.sc01-projects .metrics,.sc01-projects .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.sc01-projects .grid{grid-template-columns:1fr}.sc01-projects .metric{padding:12px;gap:8px}.sc01-projects .metric .icon{display:none}.sc01-projects header{gap:2rem}.sc01-projects .toolbar input{width:100%}}
+.sc01-projects .page-heading,.sc01-projects .dialog-heading{display: flex; align-items: center; justify-content: space-between; gap: 1rem;}
+.sc01-projects .primary{background: #24d5ce; color: #071519; border-color: transparent; font-weight: 600;}
+.sc01-projects .project-link{padding: 0; border: 0; color: inherit; text-align: left; overflow-wrap: anywhere;}
+.sc01-projects .project-link:hover{color: #24d5ce;}
+.sc01-projects dialog{width: min(440px, 90vw); max-height: 85vh; box-sizing: border-box; border: 1px solid #31505e; border-radius: 12px; background: #0d1922; color: inherit; padding: 24px;}
+.sc01-projects dialog::backdrop{background: #03090ec9;}
+.sc01-projects .dialog-heading{margin-bottom: 20px;}
+.sc01-projects .dialog-heading h2{margin: 0;}
+.sc01-projects dialog input{display: block; margin: 8px 0 16px; padding: 10px; width: 100%; border: 1px solid #31505e; border-radius: 6px; background: #081218;}
+.sc01-projects dialog [role="alert"]{color: #ffabb0; margin-bottom: 12px;}
+.sc01-projects dialog dt,.sc01-projects dialog li small{display: block; color: #a4bac5;}
+.sc01-projects dialog dd{margin: 4px 0 12px; overflow-wrap: anywhere;}
+.sc01-projects dialog li{margin-bottom: 10px;}
+.sc01-projects .card-actions{display: flex; align-items: center; justify-content: space-between; gap: 12px;}
+.sc01-projects .action-group{display: flex; gap: 8px; flex-wrap: wrap;}
+.sc01-projects dialog{margin:auto}
