@@ -101,7 +101,8 @@ public sealed class AuditEvent
     /// Creates an event or throws <see cref="InvalidAuditEventException"/>.
     /// <paramref name="previousState"/> and <paramref name="newState"/> must be JSON text. A plain value is a JSON string
     /// with quotes, for example <c>"\"RUNNING\""</c>, which <c>JsonSerializer.Serialize("RUNNING")</c> produces.
-    /// Callers must never put passwords or tokens in them.
+    /// Callers must never put passwords or tokens in them. As a safeguard, values under keys such as
+    /// <c>password</c> or <c>token</c>, and bearer or JWT values, are stored as <c>"***"</c>.
     /// </summary>
     public static AuditEvent Create(
         Guid id,
@@ -238,13 +239,15 @@ public sealed class AuditEvent
 
         try
         {
-            using var document = JsonDocument.Parse(value);
+            return AuditStateRedactor.Redact(value);
         }
         catch (JsonException)
         {
             throw new InvalidAuditEventException($"{name} must be valid JSON text.");
         }
-
-        return value;
+        catch (ArgumentException)
+        {
+            throw new InvalidAuditEventException($"{name} cannot contain duplicate keys.");
+        }
     }
 }
