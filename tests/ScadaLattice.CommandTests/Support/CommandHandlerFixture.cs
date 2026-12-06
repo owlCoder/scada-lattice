@@ -1,5 +1,6 @@
 using ScadaLattice.Application.Commands;
 using ScadaLattice.Application.Simulators;
+using ScadaLattice.Domain.Commands;
 using ScadaLattice.Domain.Commands.Interlocks;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Domain.Tags;
@@ -11,7 +12,8 @@ namespace ScadaLattice.CommandTests.Support;
 
 /// <summary>
 /// One project with two tank instances I1 and I2, both RUNNING at state version 3, and users of every role.
-/// Real catalog, instance store, interlock rules and tag values; fakes for the ports SC-06 does not implement here.
+/// Real catalog, instance store, interlock rules, tag values, idempotency and command history; fakes only for the
+/// ports other modules implement (identity, permission, runtime gateway, audit).
 /// </summary>
 internal sealed class CommandHandlerFixture
 {
@@ -67,7 +69,7 @@ internal sealed class CommandHandlerFixture
 
     public SimulatorCatalog Catalog { get; } = new(new[] { new TankModelFactory() });
 
-    public FakeCommandIdempotency Idempotency { get; } = new();
+    public InMemoryCommandIdempotency Idempotency { get; } = new();
 
     public FakeInstanceGateway Gateway { get; } = new();
 
@@ -75,13 +77,22 @@ internal sealed class CommandHandlerFixture
 
     public InMemoryCurrentTagValues Tags { get; } = new();
 
-    public FakeCommandExecutionRepository Executions { get; } = new();
+    public InMemoryCommandExecutionRepository Executions { get; } = new();
 
     public FakeCommandAudit Audit { get; } = new();
 
     public ExecuteSimulatorCommandHandler Handler { get; }
 
     public GetCommandExecutionsHandler History { get; }
+
+    /// <summary>The recorded executions of one instance, newest first.</summary>
+    public IReadOnlyList<CommandExecution> Recorded(Guid instanceId) =>
+        Executions.ListAsync(instanceId == OtherProjectInstance ? OtherProjectId : ProjectId, instanceId, 1, CommandExecutionPage.MaxPageSize)
+            .GetAwaiter().GetResult().Items;
+
+    /// <summary>The recorded executions of every instance of the fixture.</summary>
+    public IReadOnlyList<CommandExecution> RecordedAll() =>
+        new[] { I1, I2, OtherProjectInstance }.SelectMany(Recorded).ToList();
 
     public static ExecuteSimulatorCommand SetPump(
         Guid instanceId,

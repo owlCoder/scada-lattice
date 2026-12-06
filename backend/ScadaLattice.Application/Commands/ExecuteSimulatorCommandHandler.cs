@@ -182,7 +182,8 @@ public sealed class ExecuteSimulatorCommandHandler
             throw;
         }
 
-        // A repeat gets its own audit event with its own correlation id, linked to the same execution.
+        // A repeat gets its own audit event with its own correlation id, linked to the same execution. The outcome is
+        // final, so a cancelled request must not leave an executed command without its audit event.
         await AuditAsync(
             command,
             userId,
@@ -190,7 +191,7 @@ public sealed class ExecuteSimulatorCommandHandler
             result.Succeeded ? CommandAuditOutcomes.Succeeded : CommandAuditOutcomes.Failed,
             result.ReasonCode,
             result.Succeeded ? result.StateVersion : null,
-            cancellationToken);
+            CancellationToken.None);
 
         if (!result.Succeeded)
         {
@@ -255,17 +256,19 @@ public sealed class ExecuteSimulatorCommandHandler
                 command.ExpectedStateVersion,
                 cancellationToken);
 
+            // The model has been called. From here the record must be kept even if the caller cancels the request,
+            // otherwise an applied command would have no history, no audit and no saved result for its key.
             switch (outcome.Kind)
             {
                 case InstanceCommandOutcomeKind.Applied:
                     execution.StartExecuting();
                     execution.Succeed(Now(), outcome.StateVersion);
-                    return await SaveAsync(execution, outcome.StateVersion, null, null, cancellationToken);
+                    return await SaveAsync(execution, outcome.StateVersion, null, null, CancellationToken.None);
 
                 case InstanceCommandOutcomeKind.RejectedByModel:
                     execution.StartExecuting();
                     execution.Fail(CommandReasonCodes.SimulatorRejected, outcome.Reason ?? SimulatorRejectedReason, Now());
-                    return await SaveAsync(execution, outcome.StateVersion, null, null, cancellationToken);
+                    return await SaveAsync(execution, outcome.StateVersion, null, null, CancellationToken.None);
 
                 case InstanceCommandOutcomeKind.StateConflict:
                     return await RejectAsync(execution, CommandReasonCodes.StateConflict, StateConflictReason, outcome.StateVersion, outcome.State, null, cancellationToken);

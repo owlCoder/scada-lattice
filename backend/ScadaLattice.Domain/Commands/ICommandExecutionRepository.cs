@@ -3,7 +3,8 @@ namespace ScadaLattice.Domain.Commands;
 /// <summary>
 /// Port for storing command executions, the history the GUI and the audit link to. Only completed executions are
 /// stored; a completed execution can no longer change, so stored objects are never modified. Every query is limited to
-/// one project and one instance, so an execution of another project behaves as if it did not exist.
+/// one project and one instance, so an execution of another project behaves as if it did not exist. An empty
+/// identifier in a query fails with <see cref="InvalidCommandQueryException"/>, whose field names the argument.
 /// </summary>
 public interface ICommandExecutionRepository
 {

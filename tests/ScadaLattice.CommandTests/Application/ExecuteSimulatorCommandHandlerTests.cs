@@ -29,7 +29,7 @@ public class ExecuteSimulatorCommandHandlerTests
         Assert.Equal((_f.I1, TankModelFactory.SetPumpCommand), (applied.InstanceId, applied.CommandId));
         Assert.True(applied.Args[TankModelFactory.EnabledArg].AsBoolean());
 
-        var execution = Assert.Single(_f.Executions.All);
+        var execution = Assert.Single(_f.RecordedAll());
         Assert.Equal(result.CommandExecutionId, execution.Id);
         Assert.Equal(CommandStatus.Succeeded, execution.Status);
         Assert.Equal(Operator, execution.ActorId);
@@ -57,7 +57,7 @@ public class ExecuteSimulatorCommandHandlerTests
         await Assert.ThrowsAsync<UnauthenticatedException>(() => _f.Handler.HandleAsync(SetPump(_f.I1)));
 
         AssertNoEffect(_f.I1);
-        Assert.Empty(_f.Executions.All);
+        Assert.Empty(_f.RecordedAll());
         var audit = Assert.Single(_f.Audit.Events);
         Assert.Equal((null, CommandAuditOutcomes.Denied, "UNAUTHENTICATED"), (audit.ActorId, audit.Outcome, audit.Reason));
     }
@@ -70,7 +70,6 @@ public class ExecuteSimulatorCommandHandlerTests
         await Assert.ThrowsAsync<ForbiddenException>(() => _f.Handler.HandleAsync(SetPump(_f.I1)));
 
         AssertNoEffect(_f.I1);
-        Assert.Equal(0, _f.Idempotency.OperationRuns);
         var audit = Assert.Single(_f.Audit.Events);
         Assert.Equal((Viewer, CommandAuditOutcomes.Denied, "FORBIDDEN"), (audit.ActorId, audit.Outcome, audit.Reason));
         Assert.Equal("command.execute", audit.Action);
@@ -109,7 +108,7 @@ public class ExecuteSimulatorCommandHandlerTests
         await Assert.ThrowsAsync<InvalidIdempotencyKeyException>(() => _f.Handler.HandleAsync(SetPump(_f.I1, key: key)));
 
         AssertNoEffect(_f.I1);
-        Assert.Empty(_f.Executions.All);
+        Assert.Empty(_f.RecordedAll());
         Assert.Equal("IDEMPOTENCY_KEY_INVALID", Assert.Single(_f.Audit.Events).Reason);
     }
 
@@ -120,7 +119,7 @@ public class ExecuteSimulatorCommandHandlerTests
             _f.Handler.HandleAsync(SetPump(_f.I1, expectedVersion: 0)));
 
         AssertNoEffect(_f.I1);
-        Assert.Empty(_f.Executions.All);
+        Assert.Empty(_f.RecordedAll());
     }
 
     [Fact]
@@ -135,13 +134,15 @@ public class ExecuteSimulatorCommandHandlerTests
         Assert.Equal(CommandStatus.Rejected, error.Result.Outcome);
         Assert.Null(error.Result.StateVersion);
         AssertNoEffect(_f.I1);
-        Assert.Equal(0, _f.Idempotency.OperationRuns);
 
-        var execution = Assert.Single(_f.Executions.All);
+        var execution = Assert.Single(_f.RecordedAll());
         Assert.Equal((error.CommandExecutionId, CommandStatus.Rejected, "COMMAND_UNKNOWN"), (execution.Id, execution.Status, execution.ReasonCode));
         Assert.Empty(execution.Args);
         var audit = Assert.Single(_f.Audit.Events);
         Assert.Equal((CommandAuditOutcomes.Failed, "COMMAND_UNKNOWN", execution.Id), (audit.Outcome, audit.Reason, audit.CommandExecutionId));
+
+        // The key was not taken: the corrected request with the same key runs.
+        Assert.True((await _f.Handler.HandleAsync(SetPump(_f.I1))).Succeeded);
     }
 
     [Fact]
@@ -152,7 +153,7 @@ public class ExecuteSimulatorCommandHandlerTests
         await Assert.ThrowsAsync<UnknownCommandException>(() => _f.Handler.HandleAsync(command));
 
         AssertNoEffect(_f.I1);
-        Assert.Empty(_f.Executions.All);
+        Assert.Empty(_f.RecordedAll());
         Assert.Equal("COMMAND_UNKNOWN", Assert.Single(_f.Audit.Events).Reason);
     }
 
@@ -179,7 +180,7 @@ public class ExecuteSimulatorCommandHandlerTests
 
         Assert.Equal(first, second);
         Assert.Single(_f.Gateway.Applied);
-        Assert.Single(_f.Executions.All);
+        Assert.Single(_f.RecordedAll());
         Assert.Equal(InitialVersion + 1, _f.Gateway.StateOf(_f.I1).StateVersion);
 
         // Each request has its own audit event, both linked to the one execution.
@@ -238,6 +239,24 @@ public class ExecuteSimulatorCommandHandlerTests
 
         Assert.True(retry.Succeeded);
         Assert.Single(_f.Gateway.Applied);
+    }
+
+    [Fact]
+    public async Task RequestCancelledAfterTheCommandWasApplied_KeepsTheRecordTheAuditAndTheSavedResult()
+    {
+        using var cancellation = new CancellationTokenSource();
+        _f.Gateway.AfterApply = cancellation.Cancel;
+
+        var result = await _f.Handler.HandleAsync(SetPump(_f.I1), cancellation.Token);
+        _f.Gateway.AfterApply = null;
+        var retry = await _f.Handler.HandleAsync(SetPump(_f.I1));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(result, retry);
+        Assert.Single(_f.Gateway.Applied);
+        Assert.Equal(CommandStatus.Succeeded, Assert.Single(_f.RecordedAll()).Status);
+        Assert.Equal(2, _f.Audit.Events.Count);
+        Assert.All(_f.Audit.Events, audit => Assert.Equal(CommandAuditOutcomes.Succeeded, audit.Outcome));
     }
 
     // ---- State, version and isolation (4.3) ----------------------------------------------------------------------
@@ -333,7 +352,7 @@ public class ExecuteSimulatorCommandHandlerTests
         Assert.Equal("Pump run is prohibited during maintenance.", error.Result.Reason);
         AssertNoEffect(_f.I1);
 
-        var execution = Assert.Single(_f.Executions.All);
+        var execution = Assert.Single(_f.RecordedAll());
         Assert.Equal((CommandStatus.Rejected, "INTERLOCK_ACTIVE"), (execution.Status, execution.ReasonCode));
         var audit = Assert.Single(_f.Audit.Events);
         Assert.Equal((CommandAuditOutcomes.Failed, "INTERLOCK_ACTIVE"), (audit.Outcome, audit.Reason));
@@ -414,7 +433,7 @@ public class ExecuteSimulatorCommandHandlerTests
         Assert.Equal(CommandStatus.Failed, error.Result.Outcome);
         Assert.Equal("The pump motor is overheated.", error.Result.Reason);
         AssertNoEffect(_f.I1);
-        Assert.Equal(CommandStatus.Failed, Assert.Single(_f.Executions.All).Status);
+        Assert.Equal(CommandStatus.Failed, Assert.Single(_f.RecordedAll()).Status);
     }
 
     [Fact]
@@ -424,7 +443,7 @@ public class ExecuteSimulatorCommandHandlerTests
 
         await Assert.ThrowsAsync<DependencyUnavailableException>(() => _f.Handler.HandleAsync(SetPump(_f.I1)));
 
-        var recorded = Assert.Single(_f.Executions.All);
+        var recorded = Assert.Single(_f.RecordedAll());
         Assert.Equal((CommandStatus.Rejected, "DEPENDENCY_UNAVAILABLE"), (recorded.Status, recorded.ReasonCode));
         var audit = Assert.Single(_f.Audit.Events);
         Assert.Equal((CommandAuditOutcomes.Failed, "DEPENDENCY_UNAVAILABLE", recorded.Id), (audit.Outcome, audit.Reason, audit.CommandExecutionId));
@@ -444,7 +463,7 @@ public class ExecuteSimulatorCommandHandlerTests
 
         await Assert.ThrowsAsync<DependencyUnavailableException>(() => _f.Handler.HandleAsync(SetPump(instance.Id)));
 
-        Assert.Empty(_f.Executions.All);
+        Assert.Empty(_f.Recorded(instance.Id));
         Assert.Equal("DEPENDENCY_UNAVAILABLE", Assert.Single(_f.Audit.Events).Reason);
     }
 
