@@ -2,7 +2,8 @@ namespace ScadaLattice.Domain.Commands;
 
 /// <summary>
 /// The command arguments do not match the declaration: an argument is missing, not declared, or of the wrong type.
-/// <see cref="Argument"/> names it, for example <c>enabled</c>. The message never repeats the submitted value.
+/// <see cref="Argument"/> names it, for example <c>enabled</c>, or is <c>args</c> for an argument the command does not
+/// declare. The message never repeats the submitted value or an undeclared name.
 /// Nothing was executed.
 /// </summary>
 public sealed class InvalidCommandArgumentsException : CommandException
