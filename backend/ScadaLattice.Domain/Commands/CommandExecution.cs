@@ -15,6 +15,7 @@ public sealed class CommandExecution
     public const int MaxIdempotencyKeyLength = 128;
     public const int MaxReasonCodeLength = 64;
     public const int MaxReasonLength = 512;
+    public const int MaxCorrelationIdLength = 128;
 
     private CommandExecution(
         Guid id,
@@ -25,6 +26,7 @@ public sealed class CommandExecution
         string actorId,
         string idempotencyKey,
         int expectedStateVersion,
+        string correlationId,
         DateTimeOffset receivedAt)
     {
         Id = id;
@@ -35,6 +37,7 @@ public sealed class CommandExecution
         ActorId = actorId;
         IdempotencyKey = idempotencyKey;
         ExpectedStateVersion = expectedStateVersion;
+        CorrelationId = correlationId;
         ReceivedAt = receivedAt;
         Status = CommandStatus.Received;
     }
@@ -59,6 +62,18 @@ public sealed class CommandExecution
 
     /// <summary>The instance state version the client saw when it sent the command.</summary>
     public int ExpectedStateVersion { get; }
+
+    /// <summary>
+    /// Identifier of the request that sent the command. The audit event of its final outcome carries the same value,
+    /// so a search by correlationId links the command and its result (SC-09). A repeated request has its own id.
+    /// </summary>
+    public string CorrelationId { get; }
+
+    /// <summary>
+    /// The instance state version the successful command produced, otherwise null. A command that was rejected or
+    /// failed changed nothing, so it has no resulting version.
+    /// </summary>
+    public int? ResultingStateVersion { get; private set; }
 
     public CommandStatus Status { get; private set; }
 
@@ -88,6 +103,7 @@ public sealed class CommandExecution
         string? actorId,
         string? idempotencyKey,
         int expectedStateVersion,
+        string? correlationId,
         DateTimeOffset receivedAtUtc)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -124,6 +140,14 @@ public sealed class CommandExecution
             throw new InvalidCommandExecutionException("Expected state version must be at least 1.");
         }
 
+        if (string.IsNullOrWhiteSpace(correlationId)
+            || correlationId.Length > MaxCorrelationIdLength
+            || correlationId.Any(char.IsControl))
+        {
+            throw new InvalidCommandExecutionException(
+                $"Correlation id is required and must have at most {MaxCorrelationIdLength} characters without control characters.");
+        }
+
         var copiedArgs = new Dictionary<string, TagValue>(StringComparer.Ordinal);
         foreach (var (name, value) in args)
         {
@@ -144,6 +168,7 @@ public sealed class CommandExecution
             ExternalUserIdRules.Normalize(actorId),
             idempotencyKey,
             expectedStateVersion,
+            correlationId,
             RequireUtc(receivedAtUtc, nameof(receivedAtUtc)));
     }
 
@@ -156,11 +181,22 @@ public sealed class CommandExecution
     /// <summary>The command is being handed to the simulator.</summary>
     public void StartExecuting() => MoveTo(CommandStatus.Executing, CommandStatus.Accepted);
 
-    public void Succeed(DateTimeOffset completedAtUtc)
+    /// <summary>
+    /// The simulator applied the command and the instance moved to <paramref name="resultingStateVersion"/>.
+    /// A successful command changes the instance state, so the new version must be greater than the expected one.
+    /// </summary>
+    public void Succeed(DateTimeOffset completedAtUtc, int resultingStateVersion)
     {
         var completedAt = RequireCompletionTime(completedAtUtc);
+        if (resultingStateVersion <= ExpectedStateVersion)
+        {
+            throw new InvalidCommandExecutionException(
+                "The resulting state version must be greater than the expected state version.");
+        }
+
         MoveTo(CommandStatus.Succeeded, CommandStatus.Executing);
         CompletedAt = completedAt;
+        ResultingStateVersion = resultingStateVersion;
     }
 
     /// <summary>The simulator was called but did not apply the command.</summary>

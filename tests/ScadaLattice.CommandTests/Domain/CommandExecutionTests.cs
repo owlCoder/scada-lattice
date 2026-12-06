@@ -41,12 +41,65 @@ public class CommandExecutionTests
         Assert.Equal(CommandStatus.Accepted, execution.Status);
         execution.StartExecuting();
         Assert.Equal(CommandStatus.Executing, execution.Status);
-        execution.Succeed(Later);
+        execution.Succeed(Later, 4);
 
         Assert.Equal(CommandStatus.Succeeded, execution.Status);
         Assert.True(execution.IsCompleted);
         Assert.Equal(Later, execution.CompletedAt);
         Assert.Null(execution.ReasonCode);
+        Assert.Equal(4, execution.ResultingStateVersion);
+    }
+
+    [Fact]
+    public void Receive_KeepsCorrelationId_AndHasNoResultingVersion()
+    {
+        var execution = Receive(correlationId: "req-0019");
+
+        Assert.Equal("req-0019", execution.CorrelationId);
+        Assert.Null(execution.ResultingStateVersion);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("req\n0019")]
+    public void InvalidCorrelationId_IsRefused(string? correlationId)
+    {
+        Assert.Throws<InvalidCommandExecutionException>(() => Receive(correlationId: correlationId));
+    }
+
+    [Fact]
+    public void TooLongCorrelationId_IsRefused()
+    {
+        Assert.Throws<InvalidCommandExecutionException>(() =>
+            Receive(correlationId: new string('c', CommandExecution.MaxCorrelationIdLength + 1)));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(2)]
+    public void Succeed_WithoutANewerStateVersion_IsRefusedAndChangesNothing(int resultingStateVersion)
+    {
+        var execution = Executing();
+
+        Assert.Throws<InvalidCommandExecutionException>(() => execution.Succeed(Later, resultingStateVersion));
+        Assert.Equal(CommandStatus.Executing, execution.Status);
+        Assert.Null(execution.ResultingStateVersion);
+        Assert.Null(execution.CompletedAt);
+    }
+
+    [Fact]
+    public void FailedAndRejectedExecutions_HaveNoResultingVersion()
+    {
+        var failed = Executing();
+        failed.Fail("SIMULATOR_REJECTED", "The model refused the command.", Later);
+
+        var rejected = Receive();
+        rejected.Reject("STATE_VERSION_CONFLICT", "The state version changed.", Later);
+
+        Assert.Null(failed.ResultingStateVersion);
+        Assert.Null(rejected.ResultingStateVersion);
     }
 
     [Fact]
@@ -107,7 +160,7 @@ public class CommandExecutionTests
 
         Assert.Throws<InvalidCommandExecutionException>(execution.Accept);
         Assert.Throws<InvalidCommandExecutionException>(execution.StartExecuting);
-        Assert.Throws<InvalidCommandExecutionException>(() => execution.Succeed(Later));
+        Assert.Throws<InvalidCommandExecutionException>(() => execution.Succeed(Later, 4));
         Assert.Throws<InvalidCommandExecutionException>(() => execution.Fail("X", "Reason.", Later));
         Assert.Equal(CommandStatus.Received, execution.Status);
     }
@@ -160,7 +213,7 @@ public class CommandExecutionTests
     {
         var execution = Executing();
 
-        Assert.Throws<InvalidCommandExecutionException>(() => execution.Succeed(ReceivedAt.AddTicks(-1)));
+        Assert.Throws<InvalidCommandExecutionException>(() => execution.Succeed(ReceivedAt.AddTicks(-1), 4));
         Assert.Equal(CommandStatus.Executing, execution.Status);
     }
 
@@ -170,7 +223,7 @@ public class CommandExecutionTests
         var local = new DateTimeOffset(2026, 12, 6, 11, 0, 0, TimeSpan.FromHours(1));
 
         Assert.Throws<InvalidCommandExecutionException>(() => Receive(receivedAt: local));
-        Assert.Throws<InvalidCommandExecutionException>(() => Executing().Succeed(local));
+        Assert.Throws<InvalidCommandExecutionException>(() => Executing().Succeed(local, 4));
     }
 
     [Fact]
@@ -259,6 +312,7 @@ public class CommandExecutionTests
         string? actorId = "operator-1",
         string? idempotencyKey = "key-1",
         int expectedStateVersion = 3,
+        string? correlationId = "corr-1",
         DateTimeOffset? receivedAt = null) =>
         CommandExecution.Receive(
             id ?? Guid.NewGuid(),
@@ -269,5 +323,6 @@ public class CommandExecutionTests
             actorId,
             idempotencyKey,
             expectedStateVersion,
+            correlationId,
             receivedAt ?? ReceivedAt);
 }
