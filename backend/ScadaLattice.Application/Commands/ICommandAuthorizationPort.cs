@@ -10,7 +10,14 @@ namespace ScadaLattice.Application.Commands;
 /// </remarks>
 public interface ICommandAuthorizationPort
 {
+    /// <summary>Whether the user may send commands in the project.</summary>
     Task<CommandAccess> CheckAsync(string userId, Guid projectId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether the user may read the project's command history. Every project member may, a viewer included
+    /// (specification 9.1: a viewer sees the process but does not send commands).
+    /// </summary>
+    Task<bool> CanViewAsync(string userId, Guid projectId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Answer of <see cref="ICommandAuthorizationPort"/>.</summary>
