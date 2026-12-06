@@ -276,6 +276,131 @@ public abstract class AuditEventRepositoryContractTests : AuditEventRepositoryCo
         Assert.Equal(50, page.Items.Select(item => item.Id).Distinct().Count());
     }
 
+    [Fact]
+    public async Task A_masked_state_is_stored_and_returned_without_the_secret()
+    {
+        var auditEvent = AuditExamples.Create(
+            category: AuditCategory.Security,
+            action: "user.role.assign",
+            actorId: "admin-1",
+            resourceId: "operator-2",
+            previousState: "{\"role\":\"viewer\",\"token\":\"hunter2\"}",
+            newState: "{\"role\":\"operator\",\"token\":\"hunter2\"}");
+
+        await Repository.AppendAsync(auditEvent);
+
+        var stored = Assert.Single((await Repository.QueryAsync(new AuditEventQuery())).Items);
+        Assert.True(SameJson("{\"role\":\"viewer\",\"token\":\"***\"}", stored.PreviousState));
+        Assert.True(SameJson("{\"role\":\"operator\",\"token\":\"***\"}", stored.NewState));
+        Assert.DoesNotContain("hunter2", stored.PreviousState);
+        Assert.DoesNotContain("hunter2", stored.NewState);
+    }
+
+    [Fact]
+    public async Task A_succeeded_command_leaves_a_record_with_its_state_change()
+    {
+        var projectId = Guid.NewGuid();
+        var instanceId = Guid.NewGuid();
+        var command = AuditExamples.Create(
+            action: "command.execute",
+            outcome: AuditOutcome.Succeeded,
+            correlationId: "req-0018",
+            actorId: "operator-1",
+            projectId: projectId,
+            instanceId: instanceId,
+            resourceId: "set_pump",
+            previousState: "{\"pump_enabled\":false}",
+            newState: "{\"pump_enabled\":true}");
+
+        await Repository.AppendAsync(command);
+
+        var stored = Assert.Single((await Repository.QueryAsync(new AuditEventQuery(InstanceId: instanceId))).Items);
+        Assert.Equal(AuditCategory.Process, stored.Category);
+        Assert.Equal(AuditOutcome.Succeeded, stored.Outcome);
+        Assert.Null(stored.Reason);
+        Assert.Equal("operator-1", stored.ActorId);
+        Assert.Equal(projectId, stored.ProjectId);
+        Assert.Equal("set_pump", stored.ResourceId);
+        Assert.True(SameJson("{\"pump_enabled\":false}", stored.PreviousState));
+        Assert.True(SameJson("{\"pump_enabled\":true}", stored.NewState));
+    }
+
+    [Fact]
+    public async Task A_denied_command_leaves_a_record_with_actor_and_reason_but_no_state_change()
+    {
+        // SC-S1 and AT-SC-04: a viewer tries to switch the pump on and gets 403.
+        var instanceId = Guid.NewGuid();
+        var denied = AuditExamples.Create(
+            action: "command.execute",
+            outcome: AuditOutcome.Denied,
+            correlationId: "req-0019",
+            actorId: "viewer-1",
+            instanceId: instanceId,
+            resourceId: "set_pump",
+            reason: "FORBIDDEN");
+
+        await Repository.AppendAsync(denied);
+
+        var stored = Assert.Single((await Repository.QueryAsync(new AuditEventQuery(ActorId: "viewer-1"))).Items);
+        Assert.Equal(AuditCategory.Process, stored.Category);
+        Assert.Equal(AuditOutcome.Denied, stored.Outcome);
+        Assert.Equal("FORBIDDEN", stored.Reason);
+        Assert.Equal(instanceId, stored.InstanceId);
+        Assert.Equal("req-0019", stored.CorrelationId);
+        Assert.Null(stored.PreviousState);
+        Assert.Null(stored.NewState);
+    }
+
+    [Fact]
+    public async Task Searching_by_correlation_id_links_a_command_to_its_final_result()
+    {
+        var instanceId = Guid.NewGuid();
+        var deniedAttempt = AuditExamples.Create(
+            occurredAt: AuditExamples.OccurredAt,
+            action: "command.execute",
+            outcome: AuditOutcome.Denied,
+            correlationId: "req-0020",
+            actorId: "viewer-1",
+            instanceId: instanceId,
+            resourceId: "stop",
+            reason: "FORBIDDEN");
+        var command = AuditExamples.Create(
+            occurredAt: AuditExamples.OccurredAt.AddSeconds(5),
+            action: "command.execute",
+            correlationId: "req-0021",
+            actorId: "operator-1",
+            instanceId: instanceId,
+            resourceId: "stop");
+        var result = AuditExamples.Create(
+            occurredAt: AuditExamples.OccurredAt.AddSeconds(6),
+            action: "instance.stop",
+            correlationId: "req-0021",
+            actorId: "operator-1",
+            instanceId: instanceId,
+            previousState: "\"RUNNING\"",
+            newState: "\"STOPPED\"");
+        var later = AuditExamples.Create(
+            occurredAt: AuditExamples.OccurredAt.AddSeconds(7),
+            action: "instance.reset",
+            correlationId: "req-0022",
+            actorId: "operator-1",
+            instanceId: instanceId);
+        foreach (var auditEvent in new[] { result, later, deniedAttempt, command })
+        {
+            await Repository.AppendAsync(auditEvent);
+        }
+
+        var flow = await Repository.QueryAsync(new AuditEventQuery(CorrelationId: "req-0021", NewestFirst: false));
+        var deniedFlow = await Repository.QueryAsync(new AuditEventQuery(CorrelationId: "req-0020"));
+
+        Assert.Equal(new[] { command.Id, result.Id }, flow.Items.Select(item => item.Id).ToList());
+        Assert.All(flow.Items, item => Assert.Equal(AuditOutcome.Succeeded, item.Outcome));
+        Assert.True(SameJson("\"STOPPED\"", flow.Items[^1].NewState));
+        var denied = Assert.Single(deniedFlow.Items);
+        Assert.Equal(AuditOutcome.Denied, denied.Outcome);
+        Assert.Equal("FORBIDDEN", denied.Reason);
+    }
+
     private async Task<List<Guid>> IdsAsync(AuditEventQuery query) =>
         (await Repository.QueryAsync(query)).Items.Select(item => item.Id).ToList();
 

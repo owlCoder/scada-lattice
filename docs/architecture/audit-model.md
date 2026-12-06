@@ -21,7 +21,23 @@ Jedna tabela `audit`, samo dodavanje zapisa (bez izmene i brisanja). Domen: `bac
 | `newState` | json | ne | Stanje posle izmene, validan JSON tekst. |
 | `version` | varchar(64) | ne | Verzija konfiguracije na koju se događaj odnosi. |
 
-Lozinke i tokeni se ne smeju upisivati u stanja (zadatak za bezbednost, SC-09 granični uslov).
+Lozinke i tokeni se ne smeju upisivati u stanja (SC-09 granični uslov).
+
+## Maskiranje tajni
+
+Svaki zapis prolazi kroz `AuditEvent.Create`, pa se tu `previousState` i `newState` maskiraju (`AuditStateRedactor`). Zapis se ne odbija, jer bi tada nepažljiv pozivalac sprečio da radnja uopšte bude zabeležena.
+
+- Vrednost se zamenjuje sa `"***"` kada naziv ključa, bez obzira na velika i mala slova, `_` i `-`, sadrži `password`, `passwd`, `passphrase`, `secret`, `token`, `apikey`, `authorization`, `credential`, `privatekey`, `connectionstring` ili `cookie`, ili je tačno `pwd`. Pod takvim ključem se maskira cela vrednost, i kada je objekat.
+- Pod bilo kojim ključem, u nizu ili kao celo stanje, maskiraju se vrednosti oblika `Bearer ...` i JWT (`eyJ...`).
+- Provera ide kroz ugnježdene objekte i nizove. `null` vrednost ostaje `null`.
+- Stanje bez tajni čuva se tačno kako je poslato. Maskirano stanje je isti JSON sa zamenjenim vrednostima.
+- Stanje sa dupliranim ključem se odbija (`AUDIT_EVENT_INVALID`), jer bi drugi ključ mogao da sakrije tajnu.
+
+Testovi: `tests/ScadaLattice.AuditTests/Domain/AuditEventMaskingTests.cs`, a čuvanje maskiranog stanja proverava zajednički ugovorni test nad memorijom i PostgreSQL-om.
+
+## Zaštita od izmene
+
+Port, obe implementacije i `AuditEvent` nemaju operaciju izmene ni brisanja. `AuditTamperingTests` pada čim neko doda takvu operaciju ili setter.
 
 ## Radnje (`action`)
 
@@ -56,5 +72,4 @@ Neispravan upit baca `InvalidAuditQueryException` (kod `AUDIT_QUERY_INVALID`, HT
 ## Otvoreno
 
 - Ko sme da čita audit: specifikacija ne kaže, odlučuje tim.
-- Maskiranje lozinki i tokena u stanjima (Lazar).
 - PostgreSQL skladište (Vojin).
