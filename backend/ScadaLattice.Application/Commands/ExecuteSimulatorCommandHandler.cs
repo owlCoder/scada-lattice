@@ -125,8 +125,8 @@ public sealed class ExecuteSimulatorCommandHandler
 
         if (command.ExpectedStateVersion < 1)
         {
-            await AuditAsync(command, userId, null, CommandAuditOutcomes.Failed, InvalidCommandExecutionException.ErrorCode, null, cancellationToken);
-            throw new InvalidCommandExecutionException("Expected state version must be at least 1.");
+            await AuditAsync(command, userId, null, CommandAuditOutcomes.Failed, InvalidExpectedStateVersionException.ErrorCode, null, cancellationToken);
+            throw new InvalidExpectedStateVersionException();
         }
 
         // 5. Command and arguments against the manifest. A rejection is recorded, but never saved for the key.

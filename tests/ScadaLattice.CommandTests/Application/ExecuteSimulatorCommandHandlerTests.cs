@@ -112,14 +112,20 @@ public class ExecuteSimulatorCommandHandlerTests
         Assert.Equal("IDEMPOTENCY_KEY_INVALID", Assert.Single(_f.Audit.Events).Reason);
     }
 
-    [Fact]
-    public async Task ExpectedVersionBelowOne_IsRejected_BeforeAnythingIsRecorded()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task ExpectedVersionBelowOne_IsABadRequest_BeforeAnythingIsRecorded(int expectedVersion)
     {
-        await Assert.ThrowsAsync<InvalidCommandExecutionException>(() =>
-            _f.Handler.HandleAsync(SetPump(_f.I1, expectedVersion: 0)));
+        var error = await Assert.ThrowsAsync<InvalidExpectedStateVersionException>(() =>
+            _f.Handler.HandleAsync(SetPump(_f.I1, expectedVersion: expectedVersion)));
 
+        Assert.Equal("STATE_VERSION_INVALID", error.Code);
         AssertNoEffect(_f.I1);
         Assert.Empty(_f.RecordedAll());
+        var audit = Assert.Single(_f.Audit.Events);
+        Assert.Equal((CommandAuditOutcomes.Failed, "STATE_VERSION_INVALID"), (audit.Outcome, audit.Reason));
+        Assert.Null(audit.PreviousStateVersion);
     }
 
     [Fact]

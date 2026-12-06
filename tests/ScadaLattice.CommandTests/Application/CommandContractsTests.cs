@@ -36,6 +36,7 @@ public class CommandContractsTests
     public void ErrorCodes_MatchTheApiContract()
     {
         Assert.Equal("INSTANCE_NOT_FOUND", new CommandInstanceNotFoundException().Code);
+        Assert.Equal("STATE_VERSION_INVALID", new InvalidExpectedStateVersionException().Code);
         Assert.Equal("COMMAND_EXECUTION_DUPLICATE", new DuplicateCommandExecutionException(Guid.NewGuid()).Code);
 
         var query = new InvalidCommandQueryException("pageSize", "Too large.");
