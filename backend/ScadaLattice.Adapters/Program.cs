@@ -5,8 +5,10 @@ using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.AccessControl;
+using ScadaLattice.Application.Authentication;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Infrastructure.Authentication;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
@@ -20,7 +22,9 @@ builder.Services.AddControllers();
 builder.Services.ConfigureOptions<ConfigureApiBehaviorOptions>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddScadaAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddScoped<ProjectMembershipService>();
+builder.Services.AddScoped<GetProjectAccessHandler>();
 builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -45,6 +49,7 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
 
     builder.Services.AddInMemoryProjectRepository();
     builder.Services.AddSingleton<IProjectIdempotencyPort, InMemoryProjectIdempotencyPort>();
+    builder.Services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
 {
@@ -58,6 +63,7 @@ else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnor
 
     builder.Services.AddPostgresProjectRepository(connectionString);
     builder.Services.AddScoped<IProjectIdempotencyPort, PostgresProjectIdempotencyPort>();
+    builder.Services.AddScoped<ICredentialStore, PostgresCredentialStore>();
 }
 else
 {
@@ -96,6 +102,17 @@ if (app.Environment.IsDevelopment())
     if (app.Configuration.GetValue<bool>("Rbac:SeedDemoData"))
     {
         await ProjectAccessDemoSeed.SeedAsync(app.Services);
+
+        // The demo password comes from the environment (Auth__DemoPassword), never from the repository.
+        var demoPassword = app.Configuration["Auth:DemoPassword"];
+        if (string.IsNullOrWhiteSpace(demoPassword))
+        {
+            app.Logger.LogWarning("Auth:DemoPassword is not set. Demo accounts have no password and cannot log in.");
+        }
+        else
+        {
+            await DevelopmentCredentialSeed.SeedAsync(app.Services, demoPassword);
+        }
     }
 
     app.UseSwagger();
@@ -104,6 +121,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

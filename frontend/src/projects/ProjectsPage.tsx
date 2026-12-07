@@ -2,6 +2,7 @@ import { ImportProjectForm } from './ImportProjectForm'
 import { CreateProjectForm } from './CreateProjectForm'
 import { ProjectDialog } from './ProjectDialog'
 import { ProjectHistory } from './ProjectHistory'
+import { ProjectAccessSummary } from '../auth/ProjectAccessSummary'
 import { useEffect, useState } from 'react'
 import { downloadProject, listProjects, type ProjectSummary } from './api'
 import './ProjectsPage.css'
@@ -65,7 +66,7 @@ export default function ProjectsPage() {
           search('')
           retry(n => n + 1)
           setPanel(result.status === 'COPIED' ? undefined : { kind: 'details', id: result.projectId })
-        }} /> : <ProjectHistory key={panel.id} id={panel.id} />}
+        }} /> : <><ProjectHistory key={panel.id} id={panel.id} /><ProjectAccessSummary key={'access-' + panel.id} projectId={panel.id} /></>}
       </ProjectDialog>}
     </main>
   </div>
