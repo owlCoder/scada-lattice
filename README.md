@@ -155,3 +155,21 @@ The repeated request returns the same execution ID. A viewer token can read targ
 For integration, `AddCommandApi()` registers the existing handlers. Bind `IInstanceCommandGateway` and `ICommandTargetReader` to the same SC-03 runtime, use SC-04 for current tag readings when it is available, bind `ICommandAuditPort` to SC-09, and bind `ICommandAuthorizationPort` to SC-12's project permissions. SC-12 supplies the authenticated identity before the command routes run. Supply the interlock, execution history, and idempotency stores alongside those adapters.
 
 Run the HTTP acceptance tests with `dotnet test backend/ScadaLattice.sln --filter FullyQualifiedName~CommandsHttpTests`.
+
+#### SC-06 command panel
+
+Run `npm --prefix frontend ci` and `npm --prefix frontend run dev`. In the dashboard select **Open command demo** to use the browser's practice mode. Select a tank, then confirm a pump command. Use Tank B to see the full-tank interlock, or select **Viewer** to see the permission refusal. The panel shows the returned reason, correlation ID, and execution history.
+
+To connect the same panel to the local API, start the development host as described above. Then configure the frontend terminal with the same two demo tokens:
+
+```powershell
+$env:VITE_SC06_API_MODE = 'backend-demo'
+$env:SC06_API_TARGET = 'http://127.0.0.1:5080'
+$env:SC06_DEMO_OPERATOR_TOKEN = $env:Commands__OperatorToken
+$env:SC06_DEMO_VIEWER_TOKEN = $env:Commands__ViewerToken
+npm --prefix frontend run dev -- --host 127.0.0.1
+```
+
+The dashboard's demo link opens the seeded backend project. The Vite proxy adds the demo credentials to loopback command API requests. When using an integrated authenticated backend in development, select `VITE_SC06_API_MODE=http`, point `SC01_API_TARGET` and `SC06_API_TARGET` at the backend, and open **Simulator commands** from the project list. Production builds use the same-origin HTTP API and can use the SC-12 authentication client when it is present.
+
+Run the panel and client tests with `npm --prefix frontend test`. Run the production build with `npm --prefix frontend run build`. See the [command panel data flow](docs/architecture/command-panel.md) for integration details.
