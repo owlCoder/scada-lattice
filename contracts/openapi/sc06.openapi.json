@@ -1,0 +1,831 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SCADALattice SC-06 command API",
+    "version": "1.0.0",
+    "description": "Project-scoped simulator commands, current targets, and execution history."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/projects/{projectId}/instances/{instanceId}/commands": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "instanceId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "executeSimulatorCommand",
+        "description": "The caller must have CommandExecute permission. Repeating the same request with the same key returns the same execution outcome without invoking the model again.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandRequest"
+              },
+              "example": {
+                "commandId": "set_pump",
+                "args": {
+                  "enabled": true
+                },
+                "expectedStateVersion": 1,
+                "idempotencyKey": "tank-start-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command was applied.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandSuccess"
+                },
+                "example": {
+                  "commandExecutionId": "00000000-0000-4000-8000-000000000010",
+                  "outcome": "SUCCEEDED",
+                  "stateVersion": 2,
+                  "correlationId": "sc06-demo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The command request is invalid.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "The command request is invalid.",
+                    "correlationId": "sc06-demo",
+                    "details": {
+                      "domainCode": "COMMAND_ARGS_INVALID"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "You do not have permission to send commands.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "You do not have permission to send commands.",
+                    "correlationId": "sc06-demo"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The instance state or idempotency key conflicts with this request.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "The instance state or idempotency key conflicts with this request.",
+                    "correlationId": "sc06-demo",
+                    "details": {
+                      "domainCode": "STATE_VERSION_CONFLICT",
+                      "commandExecutionId": "00000000-0000-4000-8000-000000000010",
+                      "outcome": "REJECTED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The command violates an interlock or simulator rule.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "DOMAIN_RULE",
+                    "message": "The command violates an interlock or simulator rule.",
+                    "correlationId": "sc06-demo",
+                    "details": {
+                      "domainCode": "INTERLOCK_ACTIVE",
+                      "commandExecutionId": "00000000-0000-4000-8000-000000000010",
+                      "outcome": "REJECTED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "get": {
+        "operationId": "listCommandExecutions",
+        "description": "Returns terminal command executions, newest first.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of command executions.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandHistoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The requested page is invalid.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "The requested page is invalid.",
+                    "correlationId": "sc06-demo",
+                    "details": {
+                      "domainCode": "COMMAND_QUERY_INVALID"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/instances/{instanceId}/commands/{executionId}": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "instanceId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "executionId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getCommandExecution",
+        "responses": {
+          "200": {
+            "description": "The command execution.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandExecution"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/command-targets": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listCommandTargets",
+        "description": "Returns current instance snapshots and manifest commands for the visible project. The state version is the value to send with a new command.",
+        "responses": {
+          "200": {
+            "description": "Current command targets.",
+            "headers": {
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommandTarget"
+                  }
+                },
+                "example": [
+                  {
+                    "instanceId": "00000000-0006-4000-8000-000000000002",
+                    "name": "Tank A",
+                    "state": "RUNNING",
+                    "stateVersion": 1,
+                    "pumpEnabled": false,
+                    "levelPercent": 40,
+                    "commands": [
+                      {
+                        "commandId": "set_pump",
+                        "arguments": [
+                          {
+                            "name": "enabled",
+                            "type": "boolean",
+                            "minimum": null,
+                            "maximum": null
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "CommandRequest": {
+        "type": "object",
+        "required": [
+          "commandId",
+          "args",
+          "expectedStateVersion",
+          "idempotencyKey"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          "expectedStateVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+          }
+        }
+      },
+      "CommandSuccess": {
+        "type": "object",
+        "required": [
+          "commandExecutionId",
+          "outcome",
+          "stateVersion",
+          "correlationId"
+        ],
+        "properties": {
+          "commandExecutionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "SUCCEEDED"
+            ]
+          },
+          "stateVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "correlationId": {
+            "type": "string"
+          }
+        }
+      },
+      "CommandHistoryPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandExecution"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "totalCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "CommandExecution": {
+        "type": "object",
+        "required": [
+          "commandExecutionId",
+          "commandId",
+          "args",
+          "actorId",
+          "outcome",
+          "reasonCode",
+          "reason",
+          "expectedStateVersion",
+          "resultingStateVersion",
+          "correlationId",
+          "receivedAt",
+          "completedAt"
+        ],
+        "properties": {
+          "commandExecutionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "commandId": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "SUCCEEDED",
+              "FAILED",
+              "REJECTED"
+            ]
+          },
+          "reasonCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedStateVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "resultingStateVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "nullable": true
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "CommandTarget": {
+        "type": "object",
+        "required": [
+          "instanceId",
+          "name",
+          "state",
+          "stateVersion",
+          "pumpEnabled",
+          "levelPercent",
+          "commands"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "CREATED",
+              "READY",
+              "RUNNING",
+              "PAUSED",
+              "STOPPED",
+              "ERROR"
+            ]
+          },
+          "stateVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pumpEnabled": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "levelPercent": {
+            "type": "number",
+            "nullable": true
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandDescriptor"
+            }
+          }
+        }
+      },
+      "CommandDescriptor": {
+        "type": "object",
+        "required": [
+          "commandId",
+          "arguments"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandArgument"
+            }
+          }
+        }
+      },
+      "CommandArgument": {
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "minimum",
+          "maximum"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "boolean",
+              "integer",
+              "float"
+            ]
+          },
+          "minimum": {
+            "type": "number",
+            "nullable": true
+          },
+          "maximum": {
+            "type": "number",
+            "nullable": true
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "correlationId"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "correlationId": {
+                "type": "string"
+              },
+              "details": {
+                "type": "object",
+                "nullable": true,
+                "additionalProperties": true,
+                "properties": {
+                  "domainCode": {
+                    "type": "string"
+                  },
+                  "commandExecutionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "SUCCEEDED",
+                      "FAILED",
+                      "REJECTED"
+                    ]
+                  },
+                  "currentState": {
+                    "type": "string"
+                  },
+                  "currentStateVersion": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 1
+                  },
+                  "ruleId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "Unauthenticated": {
+        "description": "Authentication is required.",
+        "headers": {
+          "X-Correlation-ID": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "UNAUTHENTICATED",
+                "message": "Authentication is required.",
+                "correlationId": "sc06-demo"
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The resource was not found.",
+        "headers": {
+          "X-Correlation-ID": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "NOT_FOUND",
+                "message": "The resource was not found.",
+                "correlationId": "sc06-demo"
+              }
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "A service required to complete the operation is unavailable.",
+        "headers": {
+          "X-Correlation-ID": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "DEPENDENCY_UNAVAILABLE",
+                "message": "A service required to complete the operation is unavailable.",
+                "correlationId": "sc06-demo"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
