@@ -742,6 +742,22 @@
                     "format": "int32",
                     "minimum": 1
                   },
+                  "expectedStateVersion": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 1
+                  },
+                  "field": {
+                    "type": "string"
+                  },
+                  "minimum": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "maximum": {
+                    "type": "number",
+                    "nullable": true
+                  },
                   "ruleId": {
                     "type": "string",
                     "format": "uuid"

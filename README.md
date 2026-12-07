@@ -115,3 +115,43 @@ npm test
 Playwright starts Vite on loopback port 5179 and a dedicated ASP.NET Core host on 5271. The host loads the project's controllers, application handlers and repositories and supplies a test identity for the run. The four tests cover creation, copying, JSON export and reimport, and rejection of an unsupported version. Development authorization and audit adapters are used while SC-12 and SC-09 are pending.
 
 The default test storage is in memory. To exercise persistence, set `SC01_E2E_DATABASE` to an Npgsql connection string for a dedicated local test database before running the suite. The test host applies the project migrations and leaves the resulting test data there. On machines with Microsoft Edge installed, setting `SC01_BROWSER_CHANNEL=msedge` uses Edge in place of bundled Chromium. Run frontend component tests separately with `npm --prefix frontend test` from the repository root.
+
+### SC-06 command API
+
+The [OpenAPI contract](contracts/openapi/sc06.openapi.json) describes command submission, execution history, and current command targets. The local demonstration runs two real tank models in memory. Tank A starts at 40% and accepts the pump command. Tank B starts full and its interlock blocks pump startup.
+
+Run the development host on loopback with two distinct demo tokens. From the repository root in PowerShell:
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+$env:Commands__DevelopmentDemo = 'true'
+$env:Commands__OperatorToken = [guid]::NewGuid().ToString('N')
+$env:Commands__ViewerToken = [guid]::NewGuid().ToString('N')
+dotnet run --project backend/ScadaLattice.Adapters --no-launch-profile -- --urls http://127.0.0.1:5080
+```
+
+Copy the two demo token values before starting the host and set them in the client terminal. In a restricted Windows shell without access to Event Log, set `Logging__EventLog__LogLevel__Default` to `None` for the demo process. Start by reading the targets for demo project `00000000-0006-4000-8000-000000000001`:
+
+```powershell
+$project = '00000000-0006-4000-8000-000000000001'
+$base = "http://127.0.0.1:5080/api/v1/projects/$project"
+$headers = @{ Authorization = "Bearer $env:Commands__OperatorToken" }
+$targets = Invoke-RestMethod "$base/command-targets" -Headers $headers
+$tank = $targets | Where-Object name -eq 'Tank A'
+$request = @{
+    commandId = 'set_pump'
+    args = @{ enabled = $true }
+    expectedStateVersion = $tank.stateVersion
+    idempotencyKey = [guid]::NewGuid().ToString('N')
+} | ConvertTo-Json
+$commands = "$base/instances/$($tank.instanceId)/commands"
+Invoke-RestMethod $commands -Method Post -Headers $headers -ContentType 'application/json' -Body $request
+Invoke-RestMethod $commands -Method Post -Headers $headers -ContentType 'application/json' -Body $request
+Invoke-RestMethod $commands -Headers $headers
+```
+
+The repeated request returns the same execution ID. A viewer token can read targets and history and receives `403` for a command. The demo accepts tokens only on loopback command routes. Its runtime, histories, idempotency records, and audit live for one process.
+
+For integration, `AddCommandApi()` registers the existing handlers. Bind `IInstanceCommandGateway` and `ICommandTargetReader` to the same SC-03 runtime, use SC-04 for current tag readings when it is available, bind `ICommandAuditPort` to SC-09, and bind `ICommandAuthorizationPort` to SC-12's project permissions. SC-12 supplies the authenticated identity before the command routes run. Supply the interlock, execution history, and idempotency stores alongside those adapters.
+
+Run the HTTP acceptance tests with `dotnet test backend/ScadaLattice.sln --filter FullyQualifiedName~CommandsHttpTests`.
