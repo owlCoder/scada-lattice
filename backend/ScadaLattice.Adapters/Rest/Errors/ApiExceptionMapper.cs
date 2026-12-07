@@ -1,5 +1,7 @@
+using ScadaLattice.Adapters.Rest.Commands;
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Domain.Commands;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Tags;
 
@@ -21,6 +23,8 @@ public static class ApiExceptionMapper
 
         return exception switch
         {
+            CommandException command => CommandApiErrors.Map(command, correlationId),
+
             UnauthenticatedException => Error(
                 StatusCodes.Status401Unauthorized, "UNAUTHENTICATED",
                 "Authentication is required.", correlationId),

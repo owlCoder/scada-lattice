@@ -1,5 +1,7 @@
 using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
+using ScadaLattice.Adapters.Rest.Commands;
+using ScadaLattice.Adapters.Rest.Commands.Development;
 using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Projects;
@@ -15,7 +17,17 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
-builder.Services.AddControllers();
+var controllers = builder.Services.AddControllers();
+var commandSettings = builder.Configuration.GetSection("Commands");
+var commandDemo = builder.Environment.IsDevelopment() && commandSettings.GetValue<bool>("DevelopmentDemo");
+if (commandDemo)
+{
+    controllers.AddDevelopmentCommands(builder.Environment, commandSettings);
+}
+else
+{
+    controllers.DisableCommandApi();
+}
 builder.Services.ConfigureOptions<ConfigureApiBehaviorOptions>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
@@ -74,7 +86,7 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "SCADALattice SC-01 project API",
+        Title = "SCADALattice API",
         Version = "1.0.0",
         Description = "Create, read, list and copy projects. Access is checked on the server. "
             + "Project names are trimmed and validated as 3-100 Unicode scalar values without control characters. "
@@ -84,6 +96,10 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var app = builder.Build();
+if (commandDemo)
+{
+    await app.Services.SeedDevelopmentCommandsAsync();
+}
 
 // Configure the HTTP request pipeline.
 app.UseExceptionHandler();
@@ -96,6 +112,12 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseRouting();
+if (commandDemo)
+{
+    app.UseDevelopmentCommandIdentity();
+}
 
 app.UseAuthorization();
 
