@@ -1,0 +1,26 @@
+{
+  "instances": [
+    {
+      "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+      "definitionId": "tank-model",
+      "name": "tank-01",
+      "parameters": {
+        "capacityM3": 10,
+        "inflowM3PerS": 0.1,
+        "initialM3": 4,
+        "outflowM3PerS": 0.05
+      }
+    },
+    {
+      "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+      "definitionId": "tank-model",
+      "name": "tank-02",
+      "parameters": {
+        "capacityM3": 20,
+        "inflowM3PerS": 0.1,
+        "initialM3": 5,
+        "outflowM3PerS": 0.05
+      }
+    }
+  ]
+}

@@ -5,10 +5,9 @@ namespace ScadaLattice.Infrastructure.SimulatorRegistry;
 
 /// <summary>
 /// Process-local store of simulator instances for Development and tests. Instances are immutable,
-/// so the stored objects can be returned as they are.
+/// so the stored objects can be returned as they are. The store takes part in the in-memory unit of work,
+/// so a failed operation restores the instances it had before.
 /// </summary>
-/// /// <summary>The project has no instance with this id. An instance of another project is reported the same way.</summary>
-
 public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepository, IInMemoryTransactionParticipant
 {
     private readonly object _gate = new();
@@ -93,7 +92,7 @@ public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepo
         }
     }
 
-        public Task<bool> RemoveAsync(Guid projectId, Guid instanceId, CancellationToken cancellationToken = default)
+    public Task<bool> RemoveAsync(Guid projectId, Guid instanceId, CancellationToken cancellationToken = default)
     {
         lock (_gate)
         {
@@ -103,7 +102,6 @@ public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepo
             return Task.FromResult(removed);
         }
     }
-
 
     private bool NameTaken(Guid projectId, string name) =>
         _instances.Values.Any(instance =>
