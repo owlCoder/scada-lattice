@@ -1,0 +1,132 @@
+.command-panel {
+  display: grid;
+  gap: 1.2rem;
+  max-width: 78rem;
+}
+
+.command-panel .page-heading {
+  margin-block-end: 0;
+}
+
+.command-demo-link {
+  margin-block-end: 1rem;
+}
+
+.command-toolbar, .command-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.command-toolbar {
+  align-items: end;
+}
+
+.command-field {
+  display: grid;
+  align-items: center;
+  gap: .35rem;
+  min-width: 10rem;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.command-field select, .command-field input {
+  min-height: 2.5rem;
+  padding: .45rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
+.command-instance, .command-history {
+  min-width: 0;
+  padding: clamp(.9rem, 2vw, 1.4rem);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--surface);
+}
+
+.command-panel h2, .command-dialog h2 {
+  margin: 0 0 .75rem;
+  font-size: 1.15rem;
+}
+
+.command-panel p, .command-dialog p {
+  margin: .55rem 0;
+}
+
+.command-readings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 1rem;
+  margin: 0 0 1.1rem;
+}
+
+.command-readings dt, .command-history small {
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.command-readings dd {
+  display: grid;
+  gap: .35rem;
+  margin: .3rem 0 0;
+  font-weight: 650;
+}
+
+.command-readings meter {
+  width: min(100%, 10rem);
+}
+
+.command-message {
+  margin-top: .9rem;
+  padding: .6rem .85rem;
+  border-inline-start: 3px solid var(--border);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+
+.command-message--success { border-color: var(--accent); }
+.command-message--error { border-color: var(--red); }
+.command-message small, .command-history small { display: block; }
+.command-message button { margin-top: .6rem; }
+
+.command-table {
+  overflow-x: auto;
+}
+
+.command-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.command-table th, .command-table td {
+  padding: .65rem .5rem;
+  border-block-end: 1px solid var(--border);
+  vertical-align: top;
+  font-size: .85rem;
+}
+
+.command-table time { white-space: nowrap; }
+.command-table code { overflow-wrap: anywhere; }
+.command-history nav { margin-top: .8rem; }
+
+.command-dialog {
+  width: min(28rem, 90vw);
+  max-height: 85vh;
+  margin: auto;
+  padding: 1.3rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.command-dialog::backdrop { background: rgb(0 0 0 / .58); }
+.command-dialog .command-field { margin: .8rem 0; }
+.command-dialog .command-actions { justify-content: flex-end; margin-top: 1rem; }

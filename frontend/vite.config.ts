@@ -7,6 +7,9 @@ import { defineConfig, loadEnv } from 'vite'
 import type { ProjectSummary } from './src/projects/types.ts'
 
 const names = ['North Plant', 'Assembly Line 04', 'Cold Storage', 'Pumping Station B', 'Storage & Distribution', 'Process Sandbox']
+const commandRoute = '^/api/v1/projects/[^/]+/(?:command-targets|instances/[^/]+/commands)(?:[/?]|$)'
+const commandPath = new RegExp(commandRoute)
+const loopback = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const projects: ProjectSummary[] = names.map((name, index) => ({
   projectId: '16567608-cf84-4186-820b-214944cb000' + index,
   name,
@@ -17,7 +20,15 @@ const projects: ProjectSummary[] = names.map((name, index) => ({
 }))
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'SC01_')
+  const env = loadEnv(mode, process.cwd(), ['SC01_', 'SC06_', 'VITE_SC06_'])
+  const backendDemo = mode !== 'production' && env.VITE_SC06_API_MODE === 'backend-demo'
+  if (backendDemo && (!env.SC06_API_TARGET || !env.SC06_DEMO_OPERATOR_TOKEN || !env.SC06_DEMO_VIEWER_TOKEN)) {
+    throw new Error('SC-06 backend demo requires SC06_API_TARGET and both demo role tokens.')
+  }
+  if (backendDemo && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(env.SC06_API_TARGET).hostname)) {
+    throw new Error('SC-06 backend demo credentials can only be sent to a loopback API target.')
+  }
+
   return {
     plugins: [react(), tailwindcss(), {
       name: 'sc01-demo-project-list',
@@ -29,6 +40,7 @@ export default defineConfig(({ mode }) => {
         const copiedIds = new Set<string>()
         server.middlewares.use(async (req, res, next) => {
           const path = req.url?.split('?')[0]
+          if (path && commandPath.test(path)) return next()
           const base = '/api/v1/projects'
           function send(status: number, body: unknown) {
             res.writeHead(status, { 'Content-Type': 'application/json' })
@@ -108,6 +120,25 @@ export default defineConfig(({ mode }) => {
         })
       },
     }],
-    server: { proxy: env.SC01_API_TARGET ? { '/api': env.SC01_API_TARGET } : undefined },
+    server: {
+      proxy: {
+        ...(env.SC06_API_TARGET && {
+          [commandRoute]: {
+            target: env.SC06_API_TARGET,
+            configure(proxy) {
+              proxy.on('proxyReq', (proxyRequest, request) => {
+                const role = request.headers['x-sc06-demo-role']
+                proxyRequest.removeHeader('X-SC06-Demo-Role')
+                if (!backendDemo || !request.socket.remoteAddress || !loopback.has(request.socket.remoteAddress)) return
+                const token = role === 'operator' ? env.SC06_DEMO_OPERATOR_TOKEN
+                  : role === 'viewer' ? env.SC06_DEMO_VIEWER_TOKEN : undefined
+                if (token) proxyRequest.setHeader('Authorization', 'Bearer ' + token)
+              })
+            },
+          },
+        }),
+        ...(env.SC01_API_TARGET && { '/api': env.SC01_API_TARGET }),
+      },
+    },
   }
 })
