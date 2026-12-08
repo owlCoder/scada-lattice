@@ -128,3 +128,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+/// <summary>Lets tests start the real application with WebApplicationFactory.</summary>
+public partial class Program;
