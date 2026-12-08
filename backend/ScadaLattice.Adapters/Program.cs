@@ -1,5 +1,6 @@
 using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
+using ScadaLattice.Adapters.Rest.Authorization;
 using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Projects;
@@ -23,10 +24,9 @@ builder.Services.ConfigureOptions<ConfigureApiBehaviorOptions>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddScadaAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddScadaAuthorization();
 builder.Services.AddScoped<ProjectMembershipService>();
 builder.Services.AddScoped<GetProjectAccessHandler>();
-builder.Services.AddScoped<ProjectAuthorizer>();
-builder.Services.AddScoped<IProjectAuthorizationPort, ProjectAuthorizationPort>();
 builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
