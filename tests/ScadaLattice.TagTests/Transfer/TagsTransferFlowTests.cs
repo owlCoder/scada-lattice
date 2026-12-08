@@ -10,6 +10,7 @@ using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.Infrastructure.TagRegistry;
 using ScadaLattice.Infrastructure.TagRegistry.InMemory;
 using ScadaLattice.TagTests.Support;
+using ScadaLattice.Application.AccessControl;
 
 namespace ScadaLattice.TagTests.Transfer;
 
@@ -129,6 +130,7 @@ public class TagsTransferFlowTests
         services.AddSingleton<ICurrentUser>(new UserStub("engineer-1"));
         services.AddSingleton<ICorrelationContext>(new CorrelationStub());
         services.AddInMemoryProjectRepository();
+        services.AddSingleton<IProjectMembershipRepository, AcceptingMembershipRepository>();
         services.AddSingleton<IProjectIdempotencyPort, InMemoryProjectIdempotencyPort>();
         services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
         services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();

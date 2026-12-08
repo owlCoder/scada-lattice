@@ -6,6 +6,7 @@ using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
 using ScadaLattice.ProjectTests.Support;
+using ScadaLattice.Domain.AccessControl;
 
 namespace ScadaLattice.ProjectTests.Application;
 
@@ -27,6 +28,10 @@ public sealed class CopyProjectTests
         Assert.NotNull(copy);
         Assert.Equal("Kopija projekta", copy.Name);
         Assert.Equal("copy-user", copy.Ownership.UserId);
+        // The author administers the copy only; the source project memberships stay as they were.
+        Assert.Equal(RoleType.Administrator, Assert.Single(context.Memberships.Roles,
+            entry => entry.Key == ("copy-user", copy.Id)).Value);
+        Assert.DoesNotContain(context.Memberships.Roles, entry => entry.Key.ProjectId == source.Id);
         Assert.Equal(ProjectConfigChangeReason.Copied, Assert.Single(copy.Versions).Reason);
         Assert.Equal((source.Id, copy.Id), Assert.Single(context.Transfer.Calls));
         copy.RecordConfigurationChange(1, "copy-user", copy.UpdatedAt.AddMinutes(1));
@@ -132,6 +137,7 @@ public sealed class CopyProjectTests
         public AuthorizationStub Authorization { get; } = new();
         public TransferStub Transfer { get; } = new();
         public DevelopmentProjectAuditPort Audit { get; } = new();
+        public AcceptingMembershipRepository Memberships { get; } = new();
         public CopyProjectHandler Handler { get; }
 
         public TestContext()
@@ -140,7 +146,7 @@ public sealed class CopyProjectTests
             Repository = new InMemoryProjectRepository(store);
             Handler = new CopyProjectHandler(Repository, new UserStub(), Authorization, Audit,
                 new CorrelationStub(), TimeProvider.System,
-                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store)), Transfer);
+                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store)), Memberships, Transfer);
         }
 
         public async Task<ScadaProject> SeedAsync()

@@ -4,6 +4,8 @@ using ScadaLattice.Application.Projects;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
+using ScadaLattice.ProjectTests.Support;
+using ScadaLattice.Domain.AccessControl;
 
 namespace ScadaLattice.ProjectTests.Application;
 
@@ -27,6 +29,7 @@ public sealed class CreateProjectHandlerTests
         Assert.Equal(1, result.ConfigVersion);
         Assert.Equal(1, project.ConfigVersion);
         Assert.Equal("Postrojenje A", project.Name);
+        Assert.Equal(RoleType.Administrator, context.Memberships.Roles[(ActorId, project.Id)]);
         Assert.Equal(ActorId, project.Ownership.UserId);
         Assert.Equal(Now, project.CreatedAt);
         Assert.Equal(Now, project.UpdatedAt);
@@ -261,6 +264,7 @@ public sealed class CreateProjectHandlerTests
         public InMemoryProjectRepository Repository { get; }
         public AuthorizationStub Authorization { get; }
         public AuditStub Audit { get; } = new();
+        public AcceptingMembershipRepository Memberships { get; } = new();
         public CreateProjectHandler Handler { get; }
 
         public TestContext(string? userId = ActorId, bool allowed = true)
@@ -271,7 +275,7 @@ public sealed class CreateProjectHandlerTests
             Handler = new CreateProjectHandler(
                 Repository, new CurrentUserStub(userId), Authorization, Audit,
                 new CorrelationStub(), new FixedTimeProvider(),
-                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store)));
+                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store)), Memberships);
         }
     }
 

@@ -25,6 +25,8 @@ builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddScadaAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddScoped<ProjectMembershipService>();
 builder.Services.AddScoped<GetProjectAccessHandler>();
+builder.Services.AddScoped<ProjectAuthorizer>();
+builder.Services.AddScoped<IProjectAuthorizationPort, ProjectAuthorizationPort>();
 builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -72,7 +74,6 @@ else
 
 if (builder.Environment.IsDevelopment())
 {
-    builder.Services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
     builder.Services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();
 }
 

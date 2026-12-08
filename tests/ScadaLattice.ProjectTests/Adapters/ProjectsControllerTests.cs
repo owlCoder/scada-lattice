@@ -11,6 +11,7 @@ using ScadaLattice.Domain.Project;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
+using ScadaLattice.ProjectTests.Support;
 
 namespace ScadaLattice.ProjectTests.Adapters;
 
@@ -108,7 +109,7 @@ public sealed class ProjectsControllerTests
             var handler = new CreateProjectHandler(
                 Repository, new HttpCurrentUser(accessor), Authorization, Audit,
                 new HttpCorrelationContext(accessor), TimeProvider.System,
-                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store)));
+                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store)), new AcceptingMembershipRepository());
             Controller = new ProjectsController(handler)
             {
                 ControllerContext = new ControllerContext { HttpContext = httpContext }

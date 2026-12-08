@@ -24,6 +24,7 @@ using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
 using ScadaLattice.ProjectTests.ProjectTransfer;
 using ScadaLattice.ProjectTests.Support;
+using ScadaLattice.Application.AccessControl;
 
 namespace ScadaLattice.ProjectTests.Adapters;
 
@@ -278,6 +279,8 @@ public sealed class ProjectTransferHttpTests
             builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
             builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
             builder.Services.AddInMemoryProjectRepository();
+            // SC-01 is tested on its own here: any test user may own projects.
+            builder.Services.AddSingleton<IProjectMembershipRepository, AcceptingMembershipRepository>();
             builder.Services.AddSingleton<TestSectionStore>();
             builder.Services.AddSingleton<IInMemoryTransactionParticipant>(services => services.GetRequiredService<TestSectionStore>());
             builder.Services.AddScoped<IProjectConfigSection>(services => new ItemsSection(services.GetRequiredService<TestSectionStore>()));

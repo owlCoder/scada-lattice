@@ -332,6 +332,7 @@ public sealed class ImportProjectHandlerTests
                 new CorrelationStub(),
                 TimeProvider.System,
                 new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store, new IInMemoryTransactionParticipant[] { Store })),
+                new AcceptingMembershipRepository(),
                 transfer);
         }
 
