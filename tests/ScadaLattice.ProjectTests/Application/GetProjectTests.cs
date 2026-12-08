@@ -127,7 +127,7 @@ public sealed class GetProjectTests
             Handler = new GetProjectHandler(Repository, user, Authorization, Audit, correlation, TimeProvider.System);
             Controller = new ProjectsController(new CreateProjectHandler(
                 Repository, user, Authorization, Audit, correlation, TimeProvider.System,
-                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store)), new AcceptingMembershipRepository()));
+                new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(store))));
         }
     }
 

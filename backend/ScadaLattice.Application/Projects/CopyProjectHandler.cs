@@ -17,15 +17,15 @@ public sealed class CopyProjectHandler
     private readonly ICorrelationContext _correlation;
     private readonly TimeProvider _timeProvider;
     private readonly IProjectIdempotencyPort _idempotency;
-    private readonly IProjectMembershipRepository _memberships;
+    private readonly IProjectMembershipRepository? _memberships;
     private readonly IProjectConfigurationCopyPort? _configuration;
 
     public CopyProjectHandler(
         IProjectRepository repository, ICurrentUser currentUser,
         IProjectAuthorizationPort authorization, IProjectAuditPort audit,
         ICorrelationContext correlation, TimeProvider timeProvider,
-        IProjectIdempotencyPort idempotency, IProjectMembershipRepository memberships,
-        IProjectConfigurationCopyPort? configuration = null)
+        IProjectIdempotencyPort idempotency, IProjectConfigurationCopyPort? configuration = null,
+        IProjectMembershipRepository? memberships = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUser = currentUser ?? throw new ArgumentNullException(nameof(currentUser));
@@ -34,7 +34,8 @@ public sealed class CopyProjectHandler
         _correlation = correlation ?? throw new ArgumentNullException(nameof(correlation));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _idempotency = idempotency ?? throw new ArgumentNullException(nameof(idempotency));
-        _memberships = memberships ?? throw new ArgumentNullException(nameof(memberships));
+        // SC-12: the author becomes the project's administrator. Optional, so SC-01 also runs on its own.
+        _memberships = memberships;
         // Missing transfer integration must not prevent identity/permission checks from executing.
         _configuration = configuration;
     }

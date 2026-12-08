@@ -1,6 +1,5 @@
 using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
-using ScadaLattice.Adapters.Rest.Authorization;
 using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Projects;
@@ -24,7 +23,6 @@ builder.Services.ConfigureOptions<ConfigureApiBehaviorOptions>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddScadaAuthentication(builder.Configuration, builder.Environment);
-builder.Services.AddScadaAuthorization();
 builder.Services.AddScoped<ProjectMembershipService>();
 builder.Services.AddScoped<GetProjectAccessHandler>();
 builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
@@ -74,8 +72,12 @@ else
 
 if (builder.Environment.IsDevelopment())
 {
+    builder.Services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
     builder.Services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();
 }
+
+// SC-12: permission policies, sign-in fallback and the real project authorization (after the stubs above).
+builder.Services.AddScadaAuthorization();
 
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();

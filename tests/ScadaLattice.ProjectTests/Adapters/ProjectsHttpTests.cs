@@ -19,7 +19,6 @@ using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.ProjectTests.Support;
-using ScadaLattice.Application.AccessControl;
 
 namespace ScadaLattice.ProjectTests.Adapters;
 
@@ -232,8 +231,6 @@ public sealed class ProjectsHttpTests
             builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
             builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
             builder.Services.AddInMemoryProjectRepository();
-            // SC-01 is tested on its own here: any test user may own projects.
-            builder.Services.AddSingleton<IProjectMembershipRepository, AcceptingMembershipRepository>();
             builder.Services.AddSingleton<IProjectIdempotencyPort, InMemoryProjectIdempotencyPort>();
             builder.Services.AddSingleton<IProjectAuthorizationPort, OwnershipAuthorizationStub>();
             builder.Services.AddSingleton<DevelopmentProjectAuditPort>();

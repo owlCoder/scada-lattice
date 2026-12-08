@@ -19,7 +19,7 @@ public sealed class CreateProjectHandler
     private readonly ICorrelationContext _correlation;
     private readonly TimeProvider _timeProvider;
     private readonly IProjectIdempotencyPort _idempotency;
-    private readonly IProjectMembershipRepository _memberships;
+    private readonly IProjectMembershipRepository? _memberships;
 
     public CreateProjectHandler(
         IProjectRepository repository,
@@ -29,7 +29,7 @@ public sealed class CreateProjectHandler
         ICorrelationContext correlation,
         TimeProvider timeProvider,
         IProjectIdempotencyPort idempotency,
-        IProjectMembershipRepository memberships)
+        IProjectMembershipRepository? memberships = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUser = currentUser ?? throw new ArgumentNullException(nameof(currentUser));
@@ -38,7 +38,8 @@ public sealed class CreateProjectHandler
         _correlation = correlation ?? throw new ArgumentNullException(nameof(correlation));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _idempotency = idempotency ?? throw new ArgumentNullException(nameof(idempotency));
-        _memberships = memberships ?? throw new ArgumentNullException(nameof(memberships));
+        // SC-12: the author becomes the project's administrator. Optional, so SC-01 also runs on its own.
+        _memberships = memberships;
     }
 
     public async Task<CreateProjectResult> HandleAsync(

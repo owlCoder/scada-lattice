@@ -208,7 +208,6 @@ public sealed class ProjectConfigurationCopyServiceTests
             new CorrelationStub(),
             TimeProvider.System,
             new InMemoryProjectIdempotencyPort(new InMemoryUnitOfWork(_projects, new IInMemoryTransactionParticipant[] { Store })),
-            new AcceptingMembershipRepository(),
             Service);
     }
 

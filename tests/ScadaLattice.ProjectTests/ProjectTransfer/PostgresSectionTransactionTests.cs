@@ -8,7 +8,6 @@ using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository.Postgres;
 using ScadaLattice.ProjectTests.Repository;
-using ScadaLattice.ProjectTests.Support;
 
 namespace ScadaLattice.ProjectTests.ProjectTransfer;
 
@@ -89,7 +88,6 @@ public sealed class PostgresSectionTransactionTests(PostgresDatabase database)
             new CorrelationStub(),
             TimeProvider.System,
             new PostgresProjectIdempotencyPort(context, new PostgresUnitOfWork(context), TimeProvider.System),
-            new AcceptingMembershipRepository(),
             new ProjectTransferService(sections, TimeProvider.System));
     }
 

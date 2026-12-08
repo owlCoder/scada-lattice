@@ -23,7 +23,7 @@ public sealed class ImportProjectHandler
     private readonly ICorrelationContext _correlation;
     private readonly TimeProvider _timeProvider;
     private readonly IProjectIdempotencyPort _idempotency;
-    private readonly IProjectMembershipRepository _memberships;
+    private readonly IProjectMembershipRepository? _memberships;
     private readonly ProjectTransferService _transfer;
 
     public ImportProjectHandler(
@@ -34,8 +34,8 @@ public sealed class ImportProjectHandler
         ICorrelationContext correlation,
         TimeProvider timeProvider,
         IProjectIdempotencyPort idempotency,
-        IProjectMembershipRepository memberships,
-        ProjectTransferService transfer)
+        ProjectTransferService transfer,
+        IProjectMembershipRepository? memberships = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUser = currentUser ?? throw new ArgumentNullException(nameof(currentUser));
@@ -44,7 +44,8 @@ public sealed class ImportProjectHandler
         _correlation = correlation ?? throw new ArgumentNullException(nameof(correlation));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _idempotency = idempotency ?? throw new ArgumentNullException(nameof(idempotency));
-        _memberships = memberships ?? throw new ArgumentNullException(nameof(memberships));
+        // SC-12: the author becomes the project's administrator. Optional, so SC-01 also runs on its own.
+        _memberships = memberships;
         _transfer = transfer ?? throw new ArgumentNullException(nameof(transfer));
     }
 

@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.AccessControl;
-using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Domain.AccessControl;
 using ScadaLattice.Domain.Project;
@@ -21,6 +20,12 @@ public sealed class CreatorMembershipTests
         public string CorrelationId => "creator-membership-1";
     }
 
+    private sealed class NoSections : IProjectConfigurationCopyPort
+    {
+        public Task CopyAsync(Guid sourceProjectId, Guid targetProjectId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
     private static async Task<ServiceProvider> BuildAsync(string userId)
     {
         var services = new ServiceCollection();
@@ -29,10 +34,12 @@ public sealed class CreatorMembershipTests
         services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();
         services.AddSingleton<ICorrelationContext, Correlation>();
         services.AddSingleton<ICurrentUser>(new Caller(userId));
+        services.AddSingleton<IProjectConfigurationCopyPort, NoSections>();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<ProjectAuthorizer>();
         services.AddScoped<IProjectAuthorizationPort, ProjectAuthorizationPort>();
         services.AddScoped<CreateProjectHandler>();
+        services.AddScoped<CopyProjectHandler>();
         services.AddScoped<GetProjectHandler>();
         var provider = services.BuildServiceProvider(validateScopes: true);
         await ProjectAccessDemoSeed.SeedAsync(provider);
@@ -64,16 +71,37 @@ public sealed class CreatorMembershipTests
     }
 
     [Fact]
-    public async Task An_unknown_account_cannot_leave_a_project_without_an_administrator()
+    public async Task The_author_of_a_copy_administers_the_copy_but_keeps_the_role_in_the_source()
     {
-        await using var provider = await BuildAsync("deleted-account");
+        // sc12-engineer is the administrator of B (may copy it) and an engineer in A.
+        await using var provider = await BuildAsync("sc12-engineer");
         await using var scope = provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        var before = (await services.GetRequiredService<IProjectRepository>().ListAsync()).Count;
 
-        await Assert.ThrowsAsync<UnauthenticatedException>(() => services.GetRequiredService<CreateProjectHandler>()
-            .HandleAsync(new CreateProjectCommand("Siroce", "creator-key-2")));
+        var copy = await services.GetRequiredService<CopyProjectHandler>()
+            .HandleAsync(new CopyProjectCommand(ProjectAccessDemoSeed.ProjectB, "Kopija B", "creator-key-3"));
 
-        Assert.Equal(before, (await services.GetRequiredService<IProjectRepository>().ListAsync()).Count);
+        var memberships = services.GetRequiredService<IProjectMembershipRepository>();
+        Assert.Equal(RoleType.Administrator, await memberships.GetRoleAsync("sc12-engineer", copy.ProjectId));
+        Assert.Null(await memberships.GetRoleAsync("sc12-operator", copy.ProjectId));
+        Assert.Equal(RoleType.Viewer, await memberships.GetRoleAsync("sc12-operator", ProjectAccessDemoSeed.ProjectB));
+    }
+
+    [Fact]
+    public async Task A_project_by_an_unknown_account_is_hidden_from_everyone()
+    {
+        await using var provider = await BuildAsync("no-local-account");
+        await using var scope = provider.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+
+        var created = await services.GetRequiredService<CreateProjectHandler>()
+            .HandleAsync(new CreateProjectCommand("Bez clanova", "creator-key-2"));
+
+        Assert.NotNull(await services.GetRequiredService<IProjectRepository>().GetAsync(created.ProjectId));
+        var authorizer = services.GetRequiredService<ProjectAuthorizer>();
+        Assert.Equal(ProjectAccess.NotAMember,
+            await authorizer.CheckAsync("no-local-account", created.ProjectId, Permission.ProjectRead));
+        Assert.Equal(ProjectAccess.NotAMember,
+            await authorizer.CheckAsync("sc12-admin", created.ProjectId, Permission.ProjectRead));
     }
 }
