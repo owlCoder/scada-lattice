@@ -1,12 +1,17 @@
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
 using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Application.Abstractions;
+using ScadaLattice.Application.Historian.Interfaces;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Infrastructure.Development;
+using ScadaLattice.Infrastructure.Historian;
+using ScadaLattice.Infrastructure.Historian.Repositories;
+using ScadaLattice.Infrastructure.Historian.Repositories.InMemoryRepository;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
@@ -42,7 +47,9 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     }
 
     builder.Services.AddInMemoryProjectRepository();
+    builder.Services.AddInMemoryHistorianRepository();
     builder.Services.AddSingleton<IProjectIdempotencyPort, InMemoryProjectIdempotencyPort>();
+    builder.Services.AddSingleton<ITagReadingRepository, InMemoryTagReadingRepository>();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
 {
@@ -55,7 +62,9 @@ else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnor
     }
 
     builder.Services.AddPostgresProjectRepository(connectionString);
+    builder.Services.AddPostgresHistorianRepository(connectionString);
     builder.Services.AddScoped<IProjectIdempotencyPort, PostgresProjectIdempotencyPort>();
+    builder.Services.AddScoped<ITagReadingRepository, PostgresTagReadingRepository>();
 }
 else
 {
