@@ -11,6 +11,9 @@ namespace ScadaLattice.Application.Simulators.Lifecycle;
 /// </summary>
 public sealed class LifecycleHandler : ILifecycleHandler
 {
+    /// <summary>Audit reason for an unexpected runtime failure; never carries exception details.</summary>
+    private const string InternalErrorReason = "INTERNAL_ERROR";
+
     private readonly ICurrentUser _currentUser;
     private readonly ICorrelationContext _correlation;
     private readonly ILifecycleAuthorizationPort _authorization;
@@ -52,11 +55,110 @@ public sealed class LifecycleHandler : ILifecycleHandler
 
         var userId = await AuthorizeAsync(command, operation, cancellationToken);
 
-        // The use case orchestration (instance gate, domain transition, conditional update,
-        // runtime activation and the final audit) follows in the next step of SC-03 member 2.
-        _ = userId;
-        throw new NotImplementedException("Lifecycle orchestration is not implemented yet.");
+        // Lifecycle changes, simulation ticks and SC-06 commands on one instance are serialized by
+        // the runtime's per-instance gate, so the read, the check and the write below see one state.
+        return await _runtime.RunExclusiveAsync(
+            command.ProjectId,
+            command.InstanceId,
+            gateToken => ExecuteAsync(userId, command, operation, gateToken),
+            cancellationToken);
     }
+
+    /// <summary>
+    /// Runs the operation while the instance gate is held: load, apply the domain rule, store the new
+    /// snapshot conditionally, activate it in the runtime, and audit the real outcome. A rejected
+    /// operation leaves the stored instance and the live model unchanged.
+    /// </summary>
+    private async Task<LifecycleResult> ExecuteAsync(
+        string userId,
+        LifecycleCommand command,
+        LifecycleOperation operation,
+        CancellationToken cancellationToken)
+    {
+        var current = await _store.GetAsync(command.ProjectId, command.InstanceId, cancellationToken);
+        if (current is null)
+        {
+            await WriteFailedAsync(userId, command, operation, SimulatorInstanceNotFoundException.ErrorCode, null);
+            throw new SimulatorInstanceNotFoundException();
+        }
+
+        SimulatorInstance next;
+        try
+        {
+            next = Apply(current, operation, command.ExpectedStateVersion);
+        }
+        catch (SimulatorException exception)
+        {
+            // STATE_VERSION_CONFLICT, STATE_CONFLICT or INSTANCE_INVALID: nothing has been written.
+            await WriteFailedAsync(userId, command, operation, exception.Code, current);
+            throw;
+        }
+
+        // Past this point the change is committed step by step; a cancelled request must not stop
+        // halfway, so the remaining steps do not use the request token.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!await _store.TryUpdateAsync(next, command.ExpectedStateVersion, CancellationToken.None))
+        {
+            var latest = await _store.GetAsync(command.ProjectId, command.InstanceId, CancellationToken.None);
+            if (latest is null)
+            {
+                await WriteFailedAsync(userId, command, operation, SimulatorInstanceNotFoundException.ErrorCode, current);
+                throw new SimulatorInstanceNotFoundException();
+            }
+
+            await WriteFailedAsync(userId, command, operation, StateVersionConflictException.ErrorCode, current);
+            throw new StateVersionConflictException(command.ExpectedStateVersion, latest.StateVersion);
+        }
+
+        try
+        {
+            await _runtime.ApplyAsync(next, operation, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // The runtime did not apply the change: restore the previous snapshot so that the stored
+            // state does not claim an effect that never happened. No false success is reported.
+            await _store.TryUpdateAsync(current, next.StateVersion, CancellationToken.None);
+
+            var reason = exception is DependencyUnavailableException
+                ? DependencyUnavailableException.ErrorCode
+                : InternalErrorReason;
+            await WriteFailedAsync(userId, command, operation, reason, current);
+            throw;
+        }
+
+        await WriteAuditAsync(new LifecycleAuditEvent(
+            EventId: Guid.NewGuid(),
+            OccurredAt: _timeProvider.GetUtcNow(),
+            ActorId: userId,
+            ProjectId: command.ProjectId,
+            InstanceId: command.InstanceId,
+            Action: LifecycleAuditActions.For(operation),
+            Outcome: LifecycleAuditOutcomes.Succeeded,
+            Reason: null,
+            CorrelationId: _correlation.CorrelationId,
+            PreviousState: StateName(current.State),
+            NewState: StateName(next.State),
+            PreviousStateVersion: current.StateVersion,
+            NewStateVersion: next.StateVersion));
+
+        return new LifecycleResult(next.Id, next.State, next.StateVersion, next.SimulatedAt);
+    }
+
+    /// <summary>Delegates the transition rules and the version check to the domain model.</summary>
+    private static SimulatorInstance Apply(
+        SimulatorInstance current,
+        LifecycleOperation operation,
+        int expectedStateVersion) => operation switch
+    {
+        LifecycleOperation.Start => current.Start(expectedStateVersion),
+        LifecycleOperation.Pause => current.Pause(expectedStateVersion),
+        LifecycleOperation.Resume => current.Resume(expectedStateVersion),
+        LifecycleOperation.Stop => current.Stop(expectedStateVersion),
+        LifecycleOperation.Reset => current.Reset(expectedStateVersion),
+        _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown lifecycle operation.")
+    };
 
     /// <summary>
     /// Security gate: identity first, then project membership and permission. A caller who is not a
@@ -109,6 +211,28 @@ public sealed class LifecycleHandler : ILifecycleHandler
             Outcome: LifecycleAuditOutcomes.Denied,
             Reason: reason,
             CorrelationId: _correlation.CorrelationId));
+
+    private Task WriteFailedAsync(
+        string actorId,
+        LifecycleCommand command,
+        LifecycleOperation operation,
+        string reason,
+        SimulatorInstance? current) =>
+        WriteAuditAsync(new LifecycleAuditEvent(
+            EventId: Guid.NewGuid(),
+            OccurredAt: _timeProvider.GetUtcNow(),
+            ActorId: actorId,
+            ProjectId: command.ProjectId,
+            InstanceId: command.InstanceId,
+            Action: LifecycleAuditActions.For(operation),
+            Outcome: LifecycleAuditOutcomes.Failed,
+            Reason: reason,
+            CorrelationId: _correlation.CorrelationId,
+            PreviousState: current is null ? null : StateName(current.State),
+            PreviousStateVersion: current?.StateVersion));
+
+    /// <summary>State names as the REST contract shows them, e.g. READY or RUNNING.</summary>
+    private static string StateName(InstanceState state) => state.ToString().ToUpperInvariant();
 
     /// <summary>
     /// The outcome is already decided when this is called, so the request token does not cancel the audit.

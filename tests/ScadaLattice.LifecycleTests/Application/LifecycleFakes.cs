@@ -83,6 +83,12 @@ internal sealed class InstanceStoreFake : ILifecycleInstanceStore
 
     public int UpdateCalls { get; private set; }
 
+    /// <summary>
+    /// Runs before each conditional update, inside the store's lock. Lets a test simulate another
+    /// writer that changed the instance between the handler's read and its write.
+    /// </summary>
+    public Action<Dictionary<Guid, SimulatorInstance>>? BeforeUpdate { get; set; }
+
     public void Seed(SimulatorInstance instance)
     {
         lock (_gate)
@@ -122,6 +128,10 @@ internal sealed class InstanceStoreFake : ILifecycleInstanceStore
         lock (_gate)
         {
             UpdateCalls++;
+            var beforeUpdate = BeforeUpdate;
+            BeforeUpdate = null;
+            beforeUpdate?.Invoke(_instances);
+
             if (!_instances.TryGetValue(instance.Id, out var stored)
                 || stored.ProjectId != instance.ProjectId
                 || stored.StateVersion != expectedStateVersion)

@@ -134,12 +134,13 @@ public sealed class LifecycleAuthorizationTests
     [Fact]
     public async Task AllowedCaller_PassesTheGateWithoutADenial()
     {
+        _store.Seed(SimulatorInstance.CreateReady(
+            _instanceId, _projectId, "tank-model", "tank-01", new Dictionary<string, double>()));
         var handler = CreateHandler(UserId);
 
-        // The orchestration after the gate is added in the next step; here only the gate is verified.
-        await Assert.ThrowsAsync<NotImplementedException>(
-            () => handler.HandleAsync(Command(), LifecycleOperation.Start));
+        var result = await handler.HandleAsync(Command(), LifecycleOperation.Start);
 
+        Assert.Equal(InstanceState.Running, result.State);
         Assert.Single(_authorization.Calls);
         Assert.DoesNotContain(_audit.Events, e => e.Outcome == LifecycleAuditOutcomes.Denied);
     }
