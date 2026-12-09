@@ -1,4 +1,5 @@
 using ScadaLattice.Application.Exceptions;
+using ScadaLattice.Application.Historian.Queries;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Tags;
@@ -116,6 +117,19 @@ public static class ApiExceptionMapper
             BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
                 "Request format is invalid.", correlationId),
+
+            InvalidHistoryQueryException invalidHistory => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                "History query is invalid.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["reasonCode"] = invalidHistory.Code,
+                    [invalidHistory.Field] = new[] { invalidHistory.Message }
+                }),
+
+            HistoryTagNotFoundException => Error(
+                StatusCodes.Status404NotFound, "NOT_FOUND",
+                "Tag was not found.", correlationId),
 
             _ => Error(
                 StatusCodes.Status500InternalServerError, "INTERNAL_ERROR",
