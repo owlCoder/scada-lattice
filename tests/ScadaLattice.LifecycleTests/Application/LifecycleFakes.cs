@@ -46,6 +46,9 @@ internal sealed class AuditStub : ILifecycleAuditPort
 
     public Exception? Failure { get; set; }
 
+    /// <summary>Whether any write received a token that could cancel it.</summary>
+    public bool ReceivedCancellableToken { get; private set; }
+
     public IReadOnlyList<LifecycleAuditEvent> Events
     {
         get
@@ -59,6 +62,8 @@ internal sealed class AuditStub : ILifecycleAuditPort
 
     public Task WriteAsync(LifecycleAuditEvent auditEvent, CancellationToken cancellationToken = default)
     {
+        ReceivedCancellableToken |= cancellationToken.CanBeCanceled;
+
         if (Failure is not null)
         {
             return Task.FromException(Failure);
