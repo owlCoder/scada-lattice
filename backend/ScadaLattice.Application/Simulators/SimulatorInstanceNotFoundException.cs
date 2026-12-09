@@ -6,8 +6,12 @@ namespace ScadaLattice.Application.Simulators;
 /// </summary>
 public sealed class SimulatorInstanceNotFoundException : Exception
 {
+    public const string ErrorCode = "NOT_FOUND";
+
     public SimulatorInstanceNotFoundException()
         : base("Simulator instance was not found.")
     {
     }
+
+    public string Code => ErrorCode;
 }
