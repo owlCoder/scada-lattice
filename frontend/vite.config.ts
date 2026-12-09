@@ -1,4 +1,5 @@
 import { demoExport, readDemoExport } from './dev/transfer.ts'
+import { simulatorsMiddleware } from './dev/simulators.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { nameError } from './src/projects/name.ts'
 import react from '@vitejs/plugin-react'
@@ -106,6 +107,13 @@ export default defineConfig(({ mode }) => {
           res.setHeader('Location', base + '/' + project.projectId)
           send(201, { projectId: project.projectId, configVersion: 1, status: sourceId ? 'COPIED' : 'CREATED' })
         })
+      },
+    }, {
+      name: 'sc02-demo-simulators',
+      apply: 'serve',
+      configureServer(server) {
+        if (env.SC01_API_TARGET) return
+        server.middlewares.use(simulatorsMiddleware())
       },
     }],
     server: { proxy: env.SC01_API_TARGET ? { '/api': env.SC01_API_TARGET } : undefined },

@@ -1,0 +1,5 @@
+.sc02-simulators ul{list-style:none;margin:0 0 16px;padding:0}
+.sc02-simulators li{padding:12px 0;border-top:1px solid #243946}
+.sc02-simulators li small{overflow-wrap:anywhere;margin-top:4px}
+.sc02-simulators h3{margin:0 0 12px}
+.sc02-simulators form select{display:block;width:100%;margin:8px 0 16px;padding:10px;border:1px solid #31505e;border-radius:6px;background:#081218}

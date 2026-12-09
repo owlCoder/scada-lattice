@@ -2,6 +2,7 @@ import { ImportProjectForm } from './ImportProjectForm'
 import { CreateProjectForm } from './CreateProjectForm'
 import { ProjectDialog } from './ProjectDialog'
 import { ProjectHistory } from './ProjectHistory'
+import { ProjectSimulators } from '../simulators/ProjectSimulators'
 import { useEffect, useState } from 'react'
 import { downloadProject, listProjects, type ProjectSummary } from './api'
 import './ProjectsPage.css'
@@ -12,7 +13,7 @@ type ListState = { kind: 'loading' } | { kind: 'error'; message: string } | { ki
 export default function ProjectsPage() {
   const [state, setState] = useState<ListState>({ kind: 'loading' })
   const [attempt, retry] = useState(0)
-  const [panel, setPanel] = useState<{ kind: 'export'; source: ProjectSummary } | { kind: 'import' } | { kind: 'create' } | { kind: 'copy'; source: ProjectSummary } | { kind: 'details'; id: string }>()
+  const [panel, setPanel] = useState<{ kind: 'export'; source: ProjectSummary } | { kind: 'import' } | { kind: 'create' } | { kind: 'copy'; source: ProjectSummary } | { kind: 'details'; id: string } | { kind: 'simulators'; source: ProjectSummary }>()
 
   const [notice, setNotice] = useState('')
   const [query, search] = useState('')
@@ -50,12 +51,12 @@ export default function ProjectsPage() {
       {state.kind === 'error' && <div role="alert"><p>{state.message}</p><button onClick={() => { setState({ kind: 'loading' }); retry(attempt + 1) }}>Retry</button></div>}
       {state.kind === 'ready' && !visible.length && <p role="status">{state.projects.length ? 'No projects match your search.' : 'No projects yet.'}</p>}
       <section className="grid" aria-label="Projects">{visible.map(p => <article key={p.projectId}>
-        <div className="card-actions"><div className="status"><span className="icon" aria-hidden="true">∿</span>{p.status}</div><div className="action-group"><button aria-label={'Export ' + p.name} onClick={() => setPanel({ kind: 'export', source: p })}>Export</button><button aria-label={'Copy ' + p.name} onClick={() => setPanel({ kind: 'copy', source: p })}>Copy</button></div></div><h2><button className="project-link" onClick={() => setPanel({ kind: 'details', id: p.projectId })}>{p.name}</button></h2>
+        <div className="card-actions"><div className="status"><span className="icon" aria-hidden="true">∿</span>{p.status}</div><div className="action-group"><button aria-label={'Simulators of ' + p.name} onClick={() => setPanel({ kind: 'simulators', source: p })}>Simulators</button><button aria-label={'Export ' + p.name} onClick={() => setPanel({ kind: 'export', source: p })}>Export</button><button aria-label={'Copy ' + p.name} onClick={() => setPanel({ kind: 'copy', source: p })}>Copy</button></div></div><h2><button className="project-link" onClick={() => setPanel({ kind: 'details', id: p.projectId })}>{p.name}</button></h2>
         <p>Created <time dateTime={p.createdAt}>{date.format(new Date(p.createdAt))}</time></p>
         <footer><span>Config v{p.configVersion}</span><span>Updated {date.format(new Date(p.updatedAt))}</span></footer>
       </article>)}</section>
-      {panel && <ProjectDialog title={panel.kind === 'export' ? 'Export ' + panel.source.name : panel.kind === 'import' ? 'Import project' : panel.kind === 'create' ? 'New project' : panel.kind === 'copy' ? 'Copy ' + panel.source.name : 'Project details'} onClose={() => setPanel(undefined)}>
-        {panel.kind === 'export' ? <ExportOptions id={panel.source.projectId} /> : panel.kind === 'import' ? <ImportProjectForm onRefresh={() => retry(n => n + 1)} onImported={result => {
+      {panel && <ProjectDialog title={panel.kind === 'simulators' ? 'Simulators of ' + panel.source.name : panel.kind === 'export' ? 'Export ' + panel.source.name : panel.kind === 'import' ? 'Import project' : panel.kind === 'create' ? 'New project' : panel.kind === 'copy' ? 'Copy ' + panel.source.name : 'Project details'} onClose={() => setPanel(undefined)}>
+        {panel.kind === 'simulators' ? <ProjectSimulators projectId={panel.source.projectId} projectName={panel.source.name} onChanged={() => retry(n => n + 1)} /> : panel.kind === 'export' ? <ExportOptions id={panel.source.projectId} /> : panel.kind === 'import' ? <ImportProjectForm onRefresh={() => retry(n => n + 1)} onImported={result => {
           setNotice('Project imported · ' + result.projectId + ' · Version ' + result.configVersion)
           search('')
           retry(n => n + 1)
