@@ -5,16 +5,20 @@ using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Application.Abstractions;
+using ScadaLattice.Application.Historian.Ingest;
 using ScadaLattice.Application.Historian.Interfaces;
+using ScadaLattice.Application.Historian.Queries;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.Historian;
+using ScadaLattice.Infrastructure.Historian.Ingest;
 using ScadaLattice.Infrastructure.Historian.Repositories;
 using ScadaLattice.Infrastructure.Historian.Repositories.InMemoryRepository;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
+using ScadaLattice.Infrastructure.TagRegistry;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -36,6 +40,8 @@ builder.Services.AddScoped<ProjectTransferService>();
 builder.Services.AddScoped<IProjectConfigurationCopyPort, ProjectConfigurationCopyService>();
 builder.Services.AddScoped<ExportProjectHandler>();
 builder.Services.AddScoped<ImportProjectHandler>();
+builder.Services.AddScoped<GetTagHistoryHandler>();
+builder.Services.AddScoped<IngestTelemetryHandler>();
 
 var projectStorage = builder.Configuration["Projects:Storage"]
     ?? (builder.Environment.IsDevelopment() ? "InMemory" : "Postgres");
@@ -47,6 +53,7 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     }
 
     builder.Services.AddInMemoryProjectRepository();
+    builder.Services.AddInMemoryTagRegistry();
     builder.Services.AddInMemoryHistorianRepository();
     builder.Services.AddSingleton<IProjectIdempotencyPort, InMemoryProjectIdempotencyPort>();
     builder.Services.AddSingleton<ITagReadingRepository, InMemoryTagReadingRepository>();
@@ -91,6 +98,8 @@ builder.Services.AddSwaggerGen(options =>
     });
     options.OperationFilter<ProjectOpenApiOperationFilter>();
 });
+
+builder.Services.AddHistorianIngest(o => builder.Configuration.GetSection("Historian:Ingest").Bind(o));
 
 var app = builder.Build();
 
