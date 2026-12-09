@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mapping.schema.json",
+  "title": "SCADALattice CSV dataset mapping, schema version 1.0",
+  "description": "Says how each column of an imported CSV dataset is used (SC-11). Every value column becomes one read-only tag of the dataset source (source kind csv). Rules that this schema cannot express are checked by the platform, which is authoritative: the mapping is checked against the header of the file, a mapped column must exist in the file exactly once, a column is mapped at most once, exactly one column has the timestamp role, at least one column has the value role, tag keys are unique, min is below max, the unit has at most 16 characters after trimming, and integer bounds are whole numbers. A column of the file without a mapping gives a warning and is ignored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "columns"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "columns": {
+      "type": "array",
+      "minItems": 2,
+      "items": { "$ref": "#/$defs/column" }
+    }
+  },
+  "$defs": {
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "role"],
+      "properties": {
+        "column": {
+          "description": "Column name exactly as in the file header. Case-sensitive, never trimmed.",
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "description": "value: the column becomes a tag. timestamp: the time of each row. label: an attack label kept for analysis that never becomes a tag.",
+          "enum": ["value", "timestamp", "label"]
+        },
+        "tagKey": {
+          "description": "Key of the tag. Case-sensitive, never trimmed, unique in the mapping.",
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,63}$"
+        },
+        "type": {
+          "enum": ["float", "integer", "boolean"]
+        },
+        "unit": {
+          "type": ["string", "null"],
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]*$"
+        },
+        "min": {
+          "type": ["number", "null"]
+        },
+        "max": {
+          "type": ["number", "null"]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["role"], "properties": { "role": { "const": "value" } } },
+          "then": { "required": ["tagKey", "type"] },
+          "else": {
+            "properties": {
+              "tagKey": false,
+              "type": false,
+              "unit": false,
+              "min": false,
+              "max": false
+            }
+          }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "integer" } } },
+          "then": {
+            "properties": {
+              "min": { "type": ["integer", "null"] },
+              "max": { "type": ["integer", "null"] }
+            }
+          }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "boolean" } } },
+          "then": {
+            "properties": {
+              "unit": { "type": "null" },
+              "min": { "type": "null" },
+              "max": { "type": "null" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

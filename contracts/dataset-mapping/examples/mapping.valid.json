@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "1.0",
+  "columns": [
+    { "column": "timestamp", "role": "timestamp" },
+    { "column": "level", "role": "value", "tagKey": "tank.level", "type": "float", "unit": "%", "min": 0, "max": 100 },
+    { "column": "flow", "role": "value", "tagKey": "tank.flow", "type": "float", "unit": "m3/s", "min": 0 },
+    { "column": "pump", "role": "value", "tagKey": "pump.enabled", "type": "boolean" },
+    { "column": "valve_steps", "role": "value", "tagKey": "valve.steps", "type": "integer", "min": 0, "max": 100 },
+    { "column": "attack", "role": "label" }
+  ]
+}
