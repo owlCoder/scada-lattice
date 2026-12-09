@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ScadaLattice.Application\ScadaLattice.Application.csproj" />
     <ProjectReference Include="..\ScadaLattice.Infrastructure\ScadaLattice.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\simulators\tank_example\ScadaLattice.Simulators.Tank.csproj" />
   </ItemGroup>
 
 </Project>
