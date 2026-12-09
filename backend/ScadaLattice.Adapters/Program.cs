@@ -10,6 +10,7 @@ using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.Historian;
+using ScadaLattice.Infrastructure.Historian.Ingest;
 using ScadaLattice.Infrastructure.Historian.Repositories;
 using ScadaLattice.Infrastructure.Historian.Repositories.InMemoryRepository;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
@@ -91,6 +92,8 @@ builder.Services.AddSwaggerGen(options =>
     });
     options.OperationFilter<ProjectOpenApiOperationFilter>();
 });
+
+builder.Services.AddHistorianIngest(o => builder.Configuration.GetSection("Historian:Ingest").Bind(o));
 
 var app = builder.Build();
 
