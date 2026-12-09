@@ -32,12 +32,15 @@ public sealed class LocalDatasetFileStore : IDatasetFileStore
         RequireId(datasetId);
         ArgumentNullException.ThrowIfNull(content);
 
+        var path = StagingPath(datasetId);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[BufferSize];
         long size = 0;
 
-        await using (var target = new FileStream(
-            StagingPath(datasetId), FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, useAsync: true))
+        // CreateNew fails before writing anything when the file exists, so that file is never ours to delete.
+        await using var target = new FileStream(
+            path, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, useAsync: true);
+        try
         {
             int read;
             while ((read = await content.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
@@ -46,6 +49,23 @@ public sealed class LocalDatasetFileStore : IDatasetFileStore
                 hash.AppendData(buffer, 0, read);
                 size += read;
             }
+
+            // Flush here, so a failed write to disk is caught below and not when the stream is closed.
+            await target.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A failed stage leaves no partial file behind.
+            try
+            {
+                await target.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+
+            throw;
         }
 
         return new StagedDatasetFile(datasetId, ToHex(hash.GetHashAndReset()), size);

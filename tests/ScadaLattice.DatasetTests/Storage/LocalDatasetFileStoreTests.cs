@@ -100,6 +100,17 @@ public sealed class LocalDatasetFileStoreTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => _store.StageAsync(Guid.Empty, content));
     }
 
+    [Fact]
+    public async Task StageAsync_WhenTheContentFailsMidway_LeavesNoPartialFile()
+    {
+        var datasetId = Guid.NewGuid();
+        using var content = new FailingAfterFirstReadStream(File.ReadAllBytes(TestFile("valid.csv")));
+
+        await Assert.ThrowsAsync<IOException>(() => _store.StageAsync(datasetId, content));
+
+        Assert.False(File.Exists(StagingPath(datasetId)));
+    }
+
     public void Dispose()
     {
         if (!Directory.Exists(_root))
@@ -137,4 +148,21 @@ public sealed class LocalDatasetFileStoreTests : IDisposable
 
     private static string TestFile(string fileName) =>
         Path.Combine(AppContext.BaseDirectory, "TestData", fileName);
+
+    /// <summary>Returns the first chunk of its content, then fails, like an upload that breaks off.</summary>
+    private sealed class FailingAfterFirstReadStream(byte[] content) : MemoryStream(content)
+    {
+        private bool _readOnce;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_readOnce)
+            {
+                throw new IOException("The upload broke off.");
+            }
+
+            _readOnce = true;
+            return base.ReadAsync(buffer[..Math.Min(buffer.Length, 16)], cancellationToken);
+        }
+    }
 }
