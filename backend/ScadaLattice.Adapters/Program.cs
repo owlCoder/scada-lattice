@@ -76,6 +76,9 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();
 }
 
+// SC-12: permission policies, sign-in fallback and the real project authorization (after the stubs above).
+builder.Services.AddScadaAuthorization();
+
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
@@ -127,3 +130,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+/// <summary>Lets tests start the real application with WebApplicationFactory.</summary>
+public partial class Program;

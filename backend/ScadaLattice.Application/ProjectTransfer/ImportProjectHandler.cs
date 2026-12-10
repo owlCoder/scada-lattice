@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using ScadaLattice.Application.Abstractions;
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Domain.Project;
@@ -22,6 +23,7 @@ public sealed class ImportProjectHandler
     private readonly ICorrelationContext _correlation;
     private readonly TimeProvider _timeProvider;
     private readonly IProjectIdempotencyPort _idempotency;
+    private readonly IProjectMembershipRepository? _memberships;
     private readonly ProjectTransferService _transfer;
 
     public ImportProjectHandler(
@@ -32,7 +34,8 @@ public sealed class ImportProjectHandler
         ICorrelationContext correlation,
         TimeProvider timeProvider,
         IProjectIdempotencyPort idempotency,
-        ProjectTransferService transfer)
+        ProjectTransferService transfer,
+        IProjectMembershipRepository? memberships = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUser = currentUser ?? throw new ArgumentNullException(nameof(currentUser));
@@ -41,6 +44,8 @@ public sealed class ImportProjectHandler
         _correlation = correlation ?? throw new ArgumentNullException(nameof(correlation));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _idempotency = idempotency ?? throw new ArgumentNullException(nameof(idempotency));
+        // SC-12: the author becomes the project's administrator. Optional, so SC-01 also runs on its own.
+        _memberships = memberships;
         _transfer = transfer ?? throw new ArgumentNullException(nameof(transfer));
     }
 
@@ -115,6 +120,7 @@ public sealed class ImportProjectHandler
             origin: ProjectConfigChangeReason.Imported);
 
         await _repository.SaveAsync(project, ProjectConfigVersions.NotStored, cancellationToken);
+        await _memberships.GrantCreatorAdministratorAsync(userId, project.Id, cancellationToken);
         await _transfer.ImportAsync(document, project.Id, cancellationToken);
         return new ImportProjectResult(project.Id, project.ConfigVersion);
     }

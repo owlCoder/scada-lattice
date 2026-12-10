@@ -13,6 +13,9 @@ public interface IProjectMembershipRepository
     /// <summary>Inserts or updates the membership. Returns false when the target account does not exist.</summary>
     Task<bool> AssignRoleAsync(ProjectMembership membership, CancellationToken cancellationToken = default);
 
+    /// <summary>Every membership of the project, ordered by user id.</summary>
+    Task<IReadOnlyList<ProjectMembership>> ListAsync(Guid projectId, CancellationToken cancellationToken = default);
+
     /// <summary>Removes this membership if present.</summary>
     Task RemoveAsync(string userId, Guid projectId, CancellationToken cancellationToken = default);
 }

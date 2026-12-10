@@ -39,6 +39,13 @@ public sealed class InMemoryProjectMembershipRepository(InMemoryProjectStore sto
         return assigned;
     }
 
+    public Task<IReadOnlyList<ProjectMembership>> ListAsync(Guid projectId, CancellationToken cancellationToken = default) =>
+        store.ReadAsync<IReadOnlyList<ProjectMembership>>(_ => _roles
+            .Where(entry => entry.Key.ProjectId == projectId)
+            .OrderBy(entry => entry.Key.UserId, StringComparer.Ordinal)
+            .Select(entry => new ProjectMembership(entry.Key.UserId, projectId, entry.Value))
+            .ToList(), cancellationToken);
+
     public Task RemoveAsync(string userId, Guid projectId, CancellationToken cancellationToken = default) =>
         store.MutateAsync(_ => _roles.Remove((userId, projectId)), cancellationToken);
 

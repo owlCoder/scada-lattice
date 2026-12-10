@@ -34,6 +34,12 @@ public sealed class PostgresProjectMembershipRepository(ProjectDbContext context
         return affected == 1;
     }
 
+    public async Task<IReadOnlyList<ProjectMembership>> ListAsync(Guid projectId, CancellationToken cancellationToken = default) =>
+        await context.ProjectMemberships.AsNoTracking()
+            .Where(row => row.ProjectId == projectId)
+            .OrderBy(row => row.UserId)
+            .ToListAsync(cancellationToken);
+
     public Task RemoveAsync(string userId, Guid projectId, CancellationToken cancellationToken = default) =>
         context.ProjectMemberships.Where(row => row.UserId == userId && row.ProjectId == projectId)
             .ExecuteDeleteAsync(cancellationToken);
