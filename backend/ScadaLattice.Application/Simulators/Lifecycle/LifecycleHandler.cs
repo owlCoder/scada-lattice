@@ -119,12 +119,18 @@ public sealed class LifecycleHandler : ILifecycleHandler
         {
             // The runtime did not apply the change: restore the previous snapshot so that the stored
             // state does not claim an effect that never happened. No false success is reported.
-            await _store.TryUpdateAsync(current, next.StateVersion, CancellationToken.None);
+            var restored = await TryRestoreAsync(current, next.StateVersion);
 
             var reason = exception is DependencyUnavailableException
                 ? DependencyUnavailableException.ErrorCode
                 : InternalErrorReason;
-            await WriteFailedAsync(userId, command, operation, reason, current);
+
+            // If the restore failed, the store still holds the new state although the runtime never
+            // applied it. The audit then names that stored state (NewState/NewStateVersion), so the
+            // inconsistent instance can be found and recovered. After a successful restore they stay empty.
+            await WriteFailedAsync(userId, command, operation, reason, current, restored ? null : next);
+
+            // The caller always gets the original runtime error: it is the real cause.
             throw;
         }
 
@@ -217,7 +223,8 @@ public sealed class LifecycleHandler : ILifecycleHandler
         LifecycleCommand command,
         LifecycleOperation operation,
         string reason,
-        SimulatorInstance? current) =>
+        SimulatorInstance? current,
+        SimulatorInstance? storedAfterFailure = null) =>
         WriteAuditAsync(new LifecycleAuditEvent(
             EventId: Guid.NewGuid(),
             OccurredAt: _timeProvider.GetUtcNow(),
@@ -229,7 +236,27 @@ public sealed class LifecycleHandler : ILifecycleHandler
             Reason: reason,
             CorrelationId: _correlation.CorrelationId,
             PreviousState: current is null ? null : StateName(current.State),
-            PreviousStateVersion: current?.StateVersion));
+            NewState: storedAfterFailure is null ? null : StateName(storedAfterFailure.State),
+            PreviousStateVersion: current?.StateVersion,
+            NewStateVersion: storedAfterFailure?.StateVersion));
+
+    /// <summary>
+    /// Puts the previous snapshot back after a runtime failure. Returns whether it worked.
+    /// A store exception is deliberately not propagated here: it must not hide the original runtime
+    /// error that is rethrown to the caller. It is not lost either, because the failed audit then
+    /// records the state that remained stored.
+    /// </summary>
+    private async Task<bool> TryRestoreAsync(SimulatorInstance previous, int currentStateVersion)
+    {
+        try
+        {
+            return await _store.TryUpdateAsync(previous, currentStateVersion, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     /// <summary>State names as the REST contract shows them, e.g. READY or RUNNING.</summary>
     private static string StateName(InstanceState state) => state.ToString().ToUpperInvariant();

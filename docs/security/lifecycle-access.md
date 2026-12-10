@@ -94,7 +94,11 @@ Svaki zahtev, uspešan, odbijen ili neuspeo, ostavlja tačno jedan audit događa
 | `Outcome` | `SUCCEEDED`, `DENIED` (401/403/404 kod pristupa), `FAILED` (ostalo) |
 | `Reason` | stabilan kod; `null` samo kod uspeha |
 | `CorrelationId` | povezuje zahtev, odgovor i događaj |
-| stanje i verzija | pre i posle promene kod uspeha (npr. `READY` → `RUNNING`, 1 → 2); kod neuspeha samo stanje pre, kada je poznato |
+| stanje i verzija | pre i posle promene kod uspeha (npr. `READY` → `RUNNING`, 1 → 2); kod neuspeha samo stanje pre, kada je poznato, osim u slučaju opisanom ispod |
+
+**Runtime ne uspe, a vraćanje stanja takođe ne uspe.** Tada `FAILED` događaj popunjava i `NewState`/`NewStateVersion` stanjem koje je **ostalo upisano** (npr. `RUNNING`, 2), iako model promenu nije primenio. Ako je vraćanje uspelo, ta polja ostaju prazna.
+
+Pravilo za čitaoca audita glasi: **`FAILED` sa popunjenim `NewState` znači da zapis i model nisu usklađeni i da instancu treba oporaviti.** `Reason` ostaje isti (`DEPENDENCY_UNAVAILABLE` ili `INTERNAL_ERROR`), pa se ne uvodi novi kod razloga. Korisnik u oba slučaja dobija originalnu grešku runtime-a (503 ili 500).
 
 | Situacija | Outcome | Reason |
 | --- | --- | --- |
@@ -123,6 +127,7 @@ Pravila:
 | — | korisnik izvan projekta | 404, bez otkrivanja projekta | `LifecycleAuthorizationTests` |
 | — | zastarela verzija stanja | 409, bez delimičnog upisa | `LifecycleServiceTests` |
 | — | runtime nedostupan | 503, prethodno stanje vraćeno | `LifecycleServiceTests` |
+| — | runtime nedostupan i vraćanje ne uspe | 503, audit `FAILED` sa `NewState` koje je ostalo upisano | `LifecycleServiceTests.RuntimeUnavailable_AndRestoreRejected_AuditNamesTheStateThatRemainedStored` |
 | — | greška sa osetljivim podacima | audit nosi samo kod | `LifecycleAuditTests.FailureDetails_NeverReachTheAuditEvent` |
 
 ## Poznata ograničenja i otvorena pitanja
@@ -131,7 +136,7 @@ Pravila:
 | --- | --- | --- |
 | audit ne uspe posle uspešne promene | greška se prosleđuje; stanje ostaje promenjeno; nema audit zapisa | SC-09, član 4 |
 | redosled upis → model i oporavak | prvo uslovni upis, pa model; pri grešci modela zapis se vraća | članovi 3 i 4 |
-| vraćanje zapisa ne uspe | zapis i model mogu ostati neusklađeni do oporavka | član 4 |
+| vraćanje zapisa ne uspe | zapis i model ostaju neusklađeni do oporavka; slučaj je vidljiv u auditu (`FAILED` + `NewState`), ali se oporavak ne radi automatski | član 4 |
 | čitanje van ključa | čitalac koji ne koristi ključ može kratko videti novo stanje pre vraćanja | članovi 3 i 4 |
 | izbor prava za lifecycle | `CommandExecute` (samo operator) | tim, SC-12 |
 

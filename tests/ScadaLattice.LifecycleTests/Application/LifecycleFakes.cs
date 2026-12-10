@@ -94,6 +94,14 @@ internal sealed class InstanceStoreFake : ILifecycleInstanceStore
     /// </summary>
     public Action<Dictionary<Guid, SimulatorInstance>>? BeforeUpdate { get; set; }
 
+    /// <summary>
+    /// Number (1-based) of the conditional update that fails, e.g. 2 for the restore after a
+    /// runtime failure. It throws <see cref="FailingUpdateException"/> if set, otherwise returns false.
+    /// </summary>
+    public int? FailingUpdateCall { get; set; }
+
+    public Exception? FailingUpdateException { get; set; }
+
     public void Seed(SimulatorInstance instance)
     {
         lock (_gate)
@@ -136,6 +144,13 @@ internal sealed class InstanceStoreFake : ILifecycleInstanceStore
             var beforeUpdate = BeforeUpdate;
             BeforeUpdate = null;
             beforeUpdate?.Invoke(_instances);
+
+            if (UpdateCalls == FailingUpdateCall)
+            {
+                return FailingUpdateException is null
+                    ? Task.FromResult(false)
+                    : Task.FromException<bool>(FailingUpdateException);
+            }
 
             if (!_instances.TryGetValue(instance.Id, out var stored)
                 || stored.ProjectId != instance.ProjectId

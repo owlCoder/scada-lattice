@@ -209,6 +209,48 @@ public sealed class LifecycleServiceTests
     }
 
     [Fact]
+    public async Task RuntimeUnavailable_AndRestoreRejected_AuditNamesTheStateThatRemainedStored()
+    {
+        var ready = Seed(Ready());
+        _runtime.ApplyFailure = new DependencyUnavailableException();
+        _store.FailingUpdateCall = 2; // 1 = the change itself, 2 = the restore
+
+        await Assert.ThrowsAsync<DependencyUnavailableException>(
+            () => _handler.HandleAsync(Command(ready, 1), LifecycleOperation.Start));
+
+        var stored = _store.Stored(ready.Id)!;
+        Assert.Equal(InstanceState.Running, stored.State);
+        Assert.Equal(2, stored.StateVersion);
+
+        var audit = Assert.Single(_audit.Events);
+        Assert.Equal(LifecycleAuditOutcomes.Failed, audit.Outcome);
+        Assert.Equal(DependencyUnavailableException.ErrorCode, audit.Reason);
+        Assert.Equal("READY", audit.PreviousState);
+        Assert.Equal(1, audit.PreviousStateVersion);
+        Assert.Equal("RUNNING", audit.NewState);
+        Assert.Equal(2, audit.NewStateVersion);
+    }
+
+    [Fact]
+    public async Task RuntimeFailure_AndRestoreThrows_OriginalRuntimeErrorIsKept()
+    {
+        var ready = Seed(Ready());
+        var runtimeFailure = new InvalidOperationException("model crashed");
+        _runtime.ApplyFailure = runtimeFailure;
+        _store.FailingUpdateCall = 2;
+        _store.FailingUpdateException = new DependencyUnavailableException();
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _handler.HandleAsync(Command(ready, 1), LifecycleOperation.Start));
+
+        Assert.Same(runtimeFailure, thrown);
+        var audit = Assert.Single(_audit.Events);
+        Assert.Equal("INTERNAL_ERROR", audit.Reason);
+        Assert.Equal("RUNNING", audit.NewState);
+        Assert.Equal(2, audit.NewStateVersion);
+    }
+
+    [Fact]
     public async Task WriterBetweenReadAndConditionalUpdate_IsAVersionConflict_WithoutActivation()
     {
         var ready = Seed(Ready());
