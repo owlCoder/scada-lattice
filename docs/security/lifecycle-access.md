@@ -1,0 +1,152 @@
+# Bezbednost životnog ciklusa instance
+
+Deo SC-03, član 2. Opisuje serversku kontrolu pristupa, audit i zaštitu od konkurentnih zahteva za operacije Start, Pause, Resume, Stop i Reset nad instancom simulatora.
+
+Pravila prelaza stanja i REST ugovor opisuje član 1. Izvršavanje modela (runtime) i skladištenje instanci implementiraju članovi 3 i 4. Ovde su opisana samo pravila koja sprovodi aplikacioni sloj.
+
+## Gde je kod
+
+| Šta | Mesto |
+| --- | --- |
+| slučaj korišćenja (`LifecycleHandler`) | `backend/ScadaLattice.Application/Simulators/Lifecycle/` |
+| portovi: pristup, audit, skladište, runtime | `backend/ScadaLattice.Application/Simulators/Lifecycle/` |
+| ugovor handlera (`ILifecycleHandler`, `LifecycleCommand`, `LifecycleResult`) | `backend/ScadaLattice.Application/Simulators/` |
+| mapiranje izuzetaka na HTTP | `backend/ScadaLattice.Adapters/Rest/Errors/ApiExceptionMapper.cs` |
+| testovi pristupa, toka i audita | `tests/ScadaLattice.LifecycleTests/Application/` |
+
+Handler zavisi samo od portova. Ne poznaje HTTP, bazu, SC-12 ni SC-09 implementaciju (ARH-02).
+
+| Port | Šta daje handleru | Implementira |
+| --- | --- | --- |
+| `ILifecycleAuthorizationPort` | da li korisnik sme lifecycle operacije u projektu | SC-12 adapter |
+| `ILifecycleAuditPort` | upis jednog audit događaja | SC-09 adapter |
+| `ILifecycleInstanceStore` | čitanje instance u projektu i uslovni upis po verziji | član 4 |
+| `ISimulationRuntime` | ključ po instanci i primena promene na živi model | član 3 |
+
+## Uloge i pravo
+
+Lifecycle operacije menjaju izvršavanje procesa, pa po radnom dogovoru koriste isto pravo kao upravljačke komande SC-06: `CommandExecute` iz SC-12 (specifikacija 9.1).
+
+| Uloga | Start / Pause / Resume / Stop / Reset |
+| --- | --- |
+| viewer | ne sme (403) |
+| operator | sme |
+| engineer | ne sme (403) |
+| administrator | ne sme (403); administracija ne zaobilazi domenska pravila |
+| nije član projekta | 404 |
+
+**Dogovor:** izbor prava (`CommandExecute` ili posebno lifecycle pravo) i pitanje ko sme Reset potvrđuju tim i SC-12.
+
+Autorizacija se proverava na serveru za svaki zahtev. Skrivanje dugmeta u GUI-ju nije kontrola pristupa (9.2, SC-12).
+
+## Redosled provera
+
+1. Identitet dolazi isključivo iz `ICurrentUser`, odnosno iz autentifikovanog konteksta. Telo zahteva ne nosi identitet (`LifecycleCommand` nema korisnika).
+2. Nema identiteta: **401** `UNAUTHENTICATED`.
+3. `ILifecycleAuthorizationPort.CheckAsync(userId, projectId)`:
+   - `NotMember`: **404** `NOT_FOUND`. Isti odgovor kao za nepostojeću instancu, pa korisnik izvan projekta ne saznaje da projekat ili instanca postoje (7.2).
+   - `Forbidden`: **403** `FORBIDDEN`.
+   - `Allowed`: nastavlja se.
+4. Pre provere prava ne čita se nijedan podatak o instanci.
+5. Greška porta za autorizaciju (npr. nedostupan SC-12) prosleđuje se dalje i ne tretira se kao odbijanje.
+
+## Tok dozvoljenog zahteva
+
+Sve se izvršava pod ključem instance (`ISimulationRuntime.RunExclusiveAsync`). Isti ključ koriste simulacioni korak i SC-06 komande, pa nad jednom instancom radi samo jedna operacija u isto vreme.
+
+| Korak | Ako ne uspe |
+| --- | --- |
+| 1. čitanje instance u projektu | **404**, ništa nije promenjeno |
+| 2. domensko pravilo i provera verzije (član 1) | **409** `STATE_CONFLICT` ili `STATE_VERSION_CONFLICT`, odnosno **400** za nevažeću verziju; ništa nije upisano |
+| 3. otkazan zahtev | prekid pre bilo kog upisa |
+| 4. uslovni upis (`TryUpdateAsync`, verzija mora biti ista) | **409** sa očekivanom i stvarnom verzijom |
+| 5. primena na živi model | prethodni zapis se vraća; **503** `DEPENDENCY_UNAVAILABLE` ili neočekivana greška; nema lažnog uspeha |
+| 6. audit uspeha i odgovor | vidi „Poznata ograničenja” |
+
+Posle koraka 3 preostali koraci se ne prekidaju tokenom zahteva, da promena ne bi ostala napola izvršena.
+
+Odbijena ili neuspela operacija ne menja sačuvano stanje ni živi model (NF-SC-04).
+
+## Konkurentni i ponovljeni zahtevi
+
+Dve linije zaštite:
+
+- **ključ po instanci:** zahtevi nad istom instancom izvršavaju se jedan po jedan,
+- **uslovni upis po verziji:** upis uspeva samo ako je sačuvana verzija jednaka očekivanoj.
+
+Primer: dva korisnika vide `READY`, verzija 1, i istovremeno šalju Start. Prvi menja stanje u `RUNNING`, verzija 2. Drugi dobija **409** `STATE_VERSION_CONFLICT`. Model se pokreće samo jednom.
+
+Ponovljeni Start nad pokrenutom instancom vraća kontrolisan konflikt **409** `STATE_CONFLICT` (zahtev SC-03).
+
+Instance i projekti su izolovani: operacija nad jednom instancom ne menja drugu, a instanca drugog projekta se ponaša kao da ne postoji.
+
+## Audit
+
+Svaki zahtev, uspešan, odbijen ili neuspeo, ostavlja tačno jedan audit događaj (9.2, 9.4).
+
+| Polje | Sadržaj |
+| --- | --- |
+| `EventId` | jedinstven po zahtevu |
+| `OccurredAt` | UTC vreme odluke, offset +00:00, iz `TimeProvider` |
+| `ActorId` | autentifikovani korisnik; `null` za neprijavljen pokušaj |
+| `ProjectId`, `InstanceId` | projekat i instanca iz zahteva |
+| `Action` | `instance.start`, `instance.pause`, `instance.resume`, `instance.stop`, `instance.reset` |
+| `Outcome` | `SUCCEEDED`, `DENIED` (401/403/404 kod pristupa), `FAILED` (ostalo) |
+| `Reason` | stabilan kod; `null` samo kod uspeha |
+| `CorrelationId` | povezuje zahtev, odgovor i događaj |
+| stanje i verzija | pre i posle promene kod uspeha (npr. `READY` → `RUNNING`, 1 → 2); kod neuspeha samo stanje pre, kada je poznato |
+
+| Situacija | Outcome | Reason |
+| --- | --- | --- |
+| nema identiteta | DENIED | `UNAUTHENTICATED` |
+| nije član / nema pravo | DENIED | `FORBIDDEN` |
+| instanca ne postoji | FAILED | `NOT_FOUND` |
+| nedozvoljen prelaz | FAILED | `STATE_CONFLICT` |
+| stara verzija | FAILED | `STATE_VERSION_CONFLICT` |
+| nevažeća verzija | FAILED | `INSTANCE_INVALID` |
+| runtime nedostupan | FAILED | `DEPENDENCY_UNAVAILABLE` |
+| neočekivana greška runtime-a | FAILED | `INTERNAL_ERROR` |
+
+Pravila:
+
+- Audit se ne upisuje tokenom zahteva. Ishod je već odlučen, pa prekid zahteva ne sprečava upis.
+- Greška audit porta se ne skriva.
+- Razlog je uvek kod, nikad tekst izuzetka. Lozinke, tokeni i interne putanje ne ulaze u događaj (9.2).
+- Događaji poštuju pravila SC-09 modela (`AuditEvent.Create`): format akcije i kod razloga velikim slovima. SC-09 adapter ih upisuje u kategoriju `PROCESS` bez odbijanja.
+
+## Incidentni scenariji
+
+| ID | Scenario | Očekivani odgovor | Dokaz |
+| --- | --- | --- | --- |
+| SC-S1 | viewer pokušava Start | 403, stanje nepromenjeno, audit `DENIED` / `FORBIDDEN` sa `actorId` | `LifecycleAuthorizationTests`, `LifecycleAuditTests` |
+| SC-S3 | dva identična Start zahteva | jedan efekat, drugi 409 | `LifecycleServiceTests.TwoParallelStartsWithTheSameVersion_OnlyOneSucceeds` |
+| — | korisnik izvan projekta | 404, bez otkrivanja projekta | `LifecycleAuthorizationTests` |
+| — | zastarela verzija stanja | 409, bez delimičnog upisa | `LifecycleServiceTests` |
+| — | runtime nedostupan | 503, prethodno stanje vraćeno | `LifecycleServiceTests` |
+| — | greška sa osetljivim podacima | audit nosi samo kod | `LifecycleAuditTests.FailureDetails_NeverReachTheAuditEvent` |
+
+## Poznata ograničenja i otvorena pitanja
+
+| Pitanje | Trenutno ponašanje | Dogovor sa |
+| --- | --- | --- |
+| audit ne uspe posle uspešne promene | greška se prosleđuje; stanje ostaje promenjeno; nema audit zapisa | SC-09, član 4 |
+| redosled upis → model i oporavak | prvo uslovni upis, pa model; pri grešci modela zapis se vraća | članovi 3 i 4 |
+| vraćanje zapisa ne uspe | zapis i model mogu ostati neusklađeni do oporavka | član 4 |
+| čitanje van ključa | čitalac koji ne koristi ključ može kratko videti novo stanje pre vraćanja | članovi 3 i 4 |
+| izbor prava za lifecycle | `CommandExecute` (samo operator) | tim, SC-12 |
+
+SC-09 i SC-12 još nisu spojeni na `main`. Do tada handler radi samo sa testnim zamenama portova. Adapteri `Sc12LifecycleAuthorizationAdapter` i `Sc9LifecycleAuditAdapter` dodaju se posle njihovog spajanja. Allow-all autorizacija se ne koristi van razvojnog okruženja.
+
+Registraciju handlera i stvarnih implementacija portova u `Program.cs` radi član 4 pri integraciji. Do tada lifecycle endpointi u aplikaciji nisu operativni.
+
+## Testovi
+
+| Klasa | Pokriva |
+| --- | --- |
+| `LifecycleAuthorizationTests` | identitet, članstvo, pravo, greška porta, odbijanje bez efekta |
+| `LifecycleServiceTests` | pet operacija, konflikti, verzije, izolacija, runtime greška, konkurentni upis |
+| `LifecycleAuditTests` | jedan događaj po zahtevu, polja, razlozi, bez tajni, usklađenost sa SC-09 |
+
+```
+dotnet test tests/ScadaLattice.LifecycleTests/ScadaLattice.LifecycleTests.csproj
+```
