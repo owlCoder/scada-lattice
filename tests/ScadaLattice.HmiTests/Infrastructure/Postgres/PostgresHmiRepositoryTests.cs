@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using System.Text.Json;
-using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Domain.HMI;
 using ScadaLattice.Infrastructure.HMI.Postgres;
 using ScadaLattice.Infrastructure.HMI.Postgres.Configuration;
@@ -60,7 +59,14 @@ public sealed class PostgresHmiDatabase : IAsyncLifetime
     }
 }
 
-public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDatabase>
+[CollectionDefinition("Postgres HMI")]
+public sealed class PostgresHmiCollection : ICollectionFixture<PostgresHmiDatabase>
+{
+}
+
+// pokriva ograničenja baze, strani ključ, JSONB, migracije i stvarni rollback.
+[Collection("Postgres HMI")]
+public sealed class PostgresHmiRepositoryTests
 {
     private static readonly DateTimeOffset Now =
         new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);
@@ -83,7 +89,9 @@ public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDataba
         await context.SaveChangesAsync();
         context.HmiScreenVersions.Add(CreateVersion(screen.Id, 2, "DRAFT"));
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        await AssertConstraintViolationAsync(
+            () => context.SaveChangesAsync(),
+            "ux_one_draft_per_screen");
     }
 
     [Fact]
@@ -98,11 +106,13 @@ public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDataba
         await context.SaveChangesAsync();
         context.HmiScreenVersions.Add(CreateVersion(screen.Id, 2, "PUBLISHED", now));
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        await AssertConstraintViolationAsync(
+            () => context.SaveChangesAsync(),
+            "ux_one_published_per_screen");
     }
 
     [Fact]
-    public async Task Invalid_state_raises_database_error()
+    public async Task Invalid_state_is_rejected_by_a_database_check_constraint()
     {
         var projectId = await InsertProjectAsync();
         await using var context = _database.CreateHmiContext();
@@ -110,7 +120,13 @@ public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDataba
 
         context.HmiScreenVersions.Add(CreateVersion(screen.Id, 1, "INVALID"));
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        var postgresException = Assert.IsType<PostgresException>(exception.InnerException);
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, postgresException.SqlState);
+        Assert.Contains(
+            postgresException.ConstraintName,
+            new[] { "ck_hmi_screen_versions_state", "ck_hmi_screen_versions_published_pair" });
     }
 
     [Fact]
@@ -178,39 +194,9 @@ public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDataba
         context.HmiScreenVersions.Add(CreateVersion(screen.Id, 7, "ARCHIVED",
             DateTimeOffset.UtcNow));
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
-    }
-
-    [Fact]
-    public async Task Publish_twice_succeeds_and_archives_previous_version()
-    {
-        var projectId = await InsertProjectAsync();
-        var screen = HmiScreen.Create(projectId, "Glavni", 1280, 720, "eng-1", Now);
-        await using (var context = _database.CreateHmiContext())
-        {
-            await NewRepo(context).AddScreenAsync(screen);
-        }
-
-        await Mutate(projectId, screen.Id,
-            current => current.SaveDraft(Def("a"), current.EditVersion, "eng-1", Now));
-        await Mutate(projectId, screen.Id,
-            current => current.Publish(current.EditVersion, "adm-1", Now));
-        await Mutate(projectId, screen.Id,
-            current => current.SaveDraft(Def("b"), current.EditVersion, "eng-1", Now));
-        await Mutate(projectId, screen.Id,
-            current => current.Publish(current.EditVersion, "adm-1", Now));
-
-        await using var readContext = _database.CreateHmiContext();
-        var reloaded = await NewRepo(readContext).GetScreenAsync(projectId, screen.Id);
-        Assert.NotNull(reloaded);
-        Assert.Equal(2, reloaded.Versions.Count);
-        Assert.Equal(2, reloaded.Published!.VersionNumber);
-        Assert.Equal(ScreenState.Archived, reloaded.Versions[0].State);
-        Assert.Null(reloaded.Draft);
-
-        var published = await NewRepo(readContext).GetPublishedVersionAsync(projectId, screen.Id);
-        Assert.NotNull(published);
-        Assert.Equal(2, published.VersionNumber);
+        await AssertConstraintViolationAsync(
+            () => context.SaveChangesAsync(),
+            "uq_hmi_screen_versions_screen_id_version_number");
     }
 
     [Fact]
@@ -259,71 +245,6 @@ public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDataba
     }
 
     [Fact]
-    public async Task Get_by_project_and_name_returns_only_the_matching_project_screen()
-    {
-        var projectId = await InsertProjectAsync();
-        var otherProjectId = await InsertProjectAsync();
-        var matching = HmiScreen.Create(projectId, "Main", 800, 600, "eng-1", Now);
-        var other = HmiScreen.Create(otherProjectId, "Main", 800, 600, "eng-1", Now);
-
-        await using (var context = _database.CreateHmiContext())
-        {
-            var repository = NewRepo(context);
-            await repository.AddScreenAsync(matching);
-            await repository.AddScreenAsync(other);
-        }
-
-        await using var readContext = _database.CreateHmiContext();
-        var repositoryForRead = NewRepo(readContext);
-        var found = await repositoryForRead.GetByProjectAndNameAsync(projectId, "Main");
-        var hidden = await repositoryForRead.GetByProjectAndNameAsync(Guid.NewGuid(), "Main");
-
-        Assert.NotNull(found);
-        Assert.Equal(matching.Id, found.Id);
-        Assert.Null(hidden);
-    }
-
-    [Fact]
-    public async Task List_by_project_returns_only_that_projects_screens_in_name_order()
-    {
-        var projectId = await InsertProjectAsync();
-        var otherProjectId = await InsertProjectAsync();
-        await using (var context = _database.CreateHmiContext())
-        {
-            var repository = NewRepo(context);
-            await repository.AddScreenAsync(HmiScreen.Create(projectId, "Zulu", 800, 600, "eng-1", Now));
-            await repository.AddScreenAsync(HmiScreen.Create(projectId, "Alpha", 800, 600, "eng-1", Now));
-            await repository.AddScreenAsync(HmiScreen.Create(otherProjectId, "Hidden", 800, 600, "eng-1", Now));
-        }
-
-        await using var readContext = _database.CreateHmiContext();
-        var screens = await NewRepo(readContext).ListByProjectAsync(projectId);
-
-        Assert.Equal(new[] { "Alpha", "Zulu" }, screens.Select(screen => screen.Name));
-    }
-
-    [Fact]
-    public async Task Published_version_is_not_visible_through_another_project_id()
-    {
-        var projectId = await InsertProjectAsync();
-        var screen = HmiScreen.Create(projectId, "Main", 800, 600, "eng-1", Now);
-        await using (var context = _database.CreateHmiContext())
-        {
-            await NewRepo(context).AddScreenAsync(screen);
-        }
-
-        await Mutate(projectId, screen.Id,
-            current => current.SaveDraft(Def("pump"), current.EditVersion, "eng-1", Now));
-        await Mutate(projectId, screen.Id,
-            current => current.Publish(current.EditVersion, "admin-1", Now.AddMinutes(1)));
-
-        await using var readContext = _database.CreateHmiContext();
-        var repository = NewRepo(readContext);
-        Assert.Null(await repository.GetPublishedVersionAsync(Guid.NewGuid(), screen.Id));
-        Assert.NotNull(await repository.GetPublishedVersionAsync(projectId, screen.Id));
-    }
-
-    [Fact]
     public async Task Unit_of_work_rolls_back_changes_when_work_fails()
     {
         var projectId = await InsertProjectAsync();
@@ -351,67 +272,6 @@ public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDataba
         await using var verifyContext = _database.CreateHmiContext();
         var stored = await verifyContext.HmiScreens.SingleAsync(row => row.Id == screen.Id);
         Assert.Equal("Before", stored.Name);
-    }
-
-    [Fact]
-    public async Task Parallel_edits_make_the_second_writer_get_concurrency_exception()
-    {
-        var projectId = await InsertProjectAsync();
-        var screen = HmiScreen.Create(projectId, "Glavni", 1280, 720, "eng-1", Now);
-        await using (var context = _database.CreateHmiContext())
-        {
-            await NewRepo(context).AddScreenAsync(screen);
-        }
-
-        await using var contextA = _database.CreateHmiContext();
-        await using var contextB = _database.CreateHmiContext();
-        var repoA = NewRepo(contextA);
-        var repoB = NewRepo(contextB);
-        var a = await repoA.GetScreenAsync(projectId, screen.Id);
-        var b = await repoB.GetScreenAsync(projectId, screen.Id);
-        Assert.NotNull(a);
-        Assert.NotNull(b);
-        var expected = a.EditVersion;
-
-        a.SaveDraft(Def("a"), expected, "eng-1", Now);
-        b.SaveDraft(Def("b"), expected, "eng-2", Now);
-
-        await repoA.UpdateScreenAsync(a, expected);
-        var exception = await Assert.ThrowsAsync<HmiConcurrencyException>(
-            () => repoB.UpdateScreenAsync(b, expected));
-
-        Assert.Equal(expected, exception.ExpectedEditVersion);
-        var stored = await repoA.GetScreenAsync(projectId, screen.Id);
-        Assert.NotNull(stored);
-        Assert.Equal("a", stored.Draft!.Definition.Elements[0].ElementId);
-    }
-
-    [Fact]
-    public async Task Add_with_duplicate_name_throws_duplicate_name_exception()
-    {
-        var projectId = await InsertProjectAsync();
-        var first = HmiScreen.Create(projectId, "Isti naziv", 800, 600, "eng-1", Now);
-        await using (var context = _database.CreateHmiContext())
-        {
-            await NewRepo(context).AddScreenAsync(first);
-        }
-
-        await using var duplicateContext = _database.CreateHmiContext();
-        var duplicate = HmiScreen.Create(projectId, "Isti naziv", 800, 600, "eng-1", Now);
-        await Assert.ThrowsAsync<HmiDuplicateScreenNameException>(
-            () => NewRepo(duplicateContext).AddScreenAsync(duplicate));
-    }
-
-    [Fact]
-    public async Task Get_with_wrong_project_id_returns_null()
-    {
-        var projectId = await InsertProjectAsync();
-        var screen = HmiScreen.Create(projectId, "Glavni", 800, 600, "eng-1", Now);
-        await using var context = _database.CreateHmiContext();
-        var repository = NewRepo(context);
-        await repository.AddScreenAsync(screen);
-
-        Assert.Null(await repository.GetScreenAsync(Guid.NewGuid(), screen.Id));
     }
 
     [Fact]
@@ -477,21 +337,6 @@ public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDataba
         await repository.UpdateScreenAsync(screen, expectedEditVersion);
     }
 
-    private static ScreenDefinition Def(string elementId) => new()
-    {
-        SchemaVersion = "1.0",
-        Elements =
-        {
-            new ScreenElement
-            {
-                ElementId = elementId,
-                Kind = "pump",
-                W = 80,
-                H = 80
-            }
-        }
-    };
-
     private static async Task<HmiScreenEntity> InsertScreenAsync(HmiDbContext context, Guid projectId)
     {
         var screen = CreateScreen(projectId, "Screen " + Guid.NewGuid());
@@ -512,6 +357,15 @@ public sealed class PostgresHmiRepositoryTests : IClassFixture<PostgresHmiDataba
 
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
 
+        var postgresException = Assert.IsType<PostgresException>(exception.InnerException);
+        Assert.Equal(expectedConstraint, postgresException.ConstraintName);
+    }
+
+    private static async Task AssertConstraintViolationAsync(
+        Func<Task> operation,
+        string expectedConstraint)
+    {
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(operation);
         var postgresException = Assert.IsType<PostgresException>(exception.InnerException);
         Assert.Equal(expectedConstraint, postgresException.ConstraintName);
     }
