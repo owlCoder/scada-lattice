@@ -6,7 +6,7 @@ namespace ScadaLattice.Adapters.Rest.Authorization;
 /// <summary>
 /// Turns a denial into the right status: 404 when the caller is not a member of the project, so the response
 /// does not reveal that it exists; otherwise the default 401 or 403. The JSON body is added by the status code
-/// pages. The audit record of a denial belongs here as well (SC-12, person 4).
+/// pages. The audit record of a denial belongs here as well.
 /// </summary>
 public sealed class ProjectAuthorizationResultHandler : IAuthorizationMiddlewareResultHandler
 {
