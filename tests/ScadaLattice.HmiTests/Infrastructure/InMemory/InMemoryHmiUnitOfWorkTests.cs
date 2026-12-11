@@ -1,5 +1,5 @@
 ﻿using ScadaLattice.Domain.HMI;
-using ScadaLattice.Infrastructure.HMI.InMemory;
+using ScadaLattice.HmiTests.Support;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -13,11 +13,11 @@ namespace ScadaLattice.HmiTests.Infrastructure.InMemory
         private static readonly DateTimeOffset Now = new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);
 
         private readonly InMemoryHmiRepository _repository = new();
-        private readonly InMemoryHmiUnitOfWork _unitOfWork;
+        private readonly FakeHmiUnitOfWork _unitOfWork;
 
         public InMemoryHmiUnitOfWorkTests()
         {
-            _unitOfWork = new InMemoryHmiUnitOfWork(_repository);
+            _unitOfWork = new FakeHmiUnitOfWork(_repository);
         }
 
         private static HmiScreen NewScreen(Guid projectId, string name = "Main") =>

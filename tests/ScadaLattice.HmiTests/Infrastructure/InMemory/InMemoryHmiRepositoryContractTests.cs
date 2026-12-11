@@ -1,6 +1,6 @@
 ﻿using ScadaLattice.Application.HMI.Interfaces;
 using ScadaLattice.HmiTests.Infrastructure.Postgres;
-using ScadaLattice.Infrastructure.HMI.InMemory;
+using ScadaLattice.HmiTests.Support;
 using System;
 using System.Collections.Generic;
 using System.Linq;

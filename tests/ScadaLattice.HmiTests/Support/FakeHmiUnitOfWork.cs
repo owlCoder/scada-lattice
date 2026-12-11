@@ -1,13 +1,13 @@
 ﻿using ScadaLattice.Application.HMI.Interfaces;
 
-namespace ScadaLattice.Infrastructure.HMI.InMemory
+namespace ScadaLattice.HmiTests.Support
 {
-    public sealed class InMemoryHmiUnitOfWork: IHmiUnitOfWork
+    public sealed class FakeHmiUnitOfWork: IHmiUnitOfWork
     {
         private readonly InMemoryHmiRepository _repository;
         private readonly AsyncLocal<int> _transactionDepth = new();
 
-        public InMemoryHmiUnitOfWork(InMemoryHmiRepository repository)
+        public FakeHmiUnitOfWork(InMemoryHmiRepository repository)
         {
             _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         }

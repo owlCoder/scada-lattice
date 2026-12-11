@@ -4,7 +4,7 @@ using ScadaLattice.Domain.HMI;
 using ScadaLattice.Infrastructure.HMI.Postgres.Entities;
 using ScadaLattice.Infrastructure.HMI.Postgres.Repository;
 
-namespace ScadaLattice.Infrastructure.HMI.InMemory
+namespace ScadaLattice.HmiTests.Support
 {
     public sealed class InMemoryHmiRepository : IHmiRepository
     {

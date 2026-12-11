@@ -22,6 +22,7 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScadaLattice.TagTests", "..\tests\ScadaLattice.TagTests\ScadaLattice.TagTests.csproj", "{0E5D8B1E-9E9E-428F-92C7-15092C586598}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScadaLattice.HmiTests", "..\tests\ScadaLattice.HmiTests\ScadaLattice.HmiTests.csproj", "{0F8C2F35-91EA-42F5-BEED-C346169A940E}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScadaLattice.AuditTests", "..\tests\ScadaLattice.AuditTests\ScadaLattice.AuditTests.csproj", "{C7A535D6-139E-4FB1-99F4-7F8E9DEBD028}"
 EndProject
 Global
