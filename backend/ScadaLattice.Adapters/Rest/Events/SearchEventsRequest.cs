@@ -6,7 +6,7 @@ namespace ScadaLattice.Adapters.Rest.Events;
 
 /// <summary>
 /// Query string of GET /api/v1/events. Values are read as text and converted in <see cref="ToQuery"/>, so a malformed
-/// value is reported as AUDIT_QUERY_INVALID, the same as a value that is out of range.
+/// value is reported as an invalid audit query, the same as a value that is out of range.
 /// </summary>
 public sealed class SearchEventsRequest
 {

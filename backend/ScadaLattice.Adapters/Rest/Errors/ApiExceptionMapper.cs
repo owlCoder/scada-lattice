@@ -1,5 +1,6 @@
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Domain.Audit;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Tags;
 
@@ -112,6 +113,12 @@ public static class ApiExceptionMapper
                 StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
                 "The operation violates a tag rule.", correlationId,
                 new Dictionary<string, object?> { ["domainCode"] = tagError.Code }),
+
+            // The message names the filter and its rule. It never repeats the submitted value.
+            InvalidAuditQueryException invalidAuditQuery => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                invalidAuditQuery.Message, correlationId,
+                new Dictionary<string, object?> { ["reasonCode"] = invalidAuditQuery.Code }),
 
             BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
