@@ -1,14 +1,7 @@
 using ScadaLattice.Application.Datasets;
-using ScadaLattice.DatasetTests.Mapping;
 using ScadaLattice.DatasetTests.Support;
 using ScadaLattice.Domain.Datasets;
-using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Tags;
-using ScadaLattice.Infrastructure.Datasets;
-using ScadaLattice.Infrastructure.Datasets.InMemory;
-using ScadaLattice.Infrastructure.ProjectRepository;
-using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
-using ScadaLattice.Infrastructure.TagRegistry.InMemory;
 
 namespace ScadaLattice.DatasetTests.Replay;
 
@@ -18,52 +11,20 @@ namespace ScadaLattice.DatasetTests.Replay;
 /// </summary>
 public sealed class DatasetReplayTests : IDisposable
 {
-    private const string User = "engineer-1";
+    private static readonly DateTimeOffset StartedAt = DatasetReplayWorkbench.StartedAt;
+    private static readonly DateTimeOffset FirstRow = DatasetReplayWorkbench.FirstRow;
 
-    private static readonly DateTimeOffset ImportedAt = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
-    private static readonly DateTimeOffset StartedAt = new(2026, 12, 9, 13, 0, 0, TimeSpan.Zero);
-    private static readonly DateTimeOffset FirstRow = new(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
-
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "scada-lattice-replay-" + Guid.NewGuid().ToString("N"));
-    private readonly Guid _projectId = Guid.NewGuid();
-    private readonly InMemoryProjectStore _projectStore = new();
-    private readonly InMemoryProjectRepository _projects;
-    private readonly InMemoryTagStore _tagStore = new();
-    private readonly InMemoryTagRegistry _tags;
-    private readonly InMemoryDatasetStore _datasetStore = new();
-    private readonly InMemoryDatasetRepository _datasets;
-    private readonly LocalDatasetFileStore _files;
-    private readonly MovableTimeProvider _clock = new(StartedAt);
-    private readonly RecordingReadingSink _sink = new();
+    private readonly DatasetReplayWorkbench _bench = new();
+    private readonly RecordingReadingSink _sink;
+    private readonly MovableTimeProvider _clock;
 
     public DatasetReplayTests()
     {
-        _projects = new InMemoryProjectRepository(_projectStore);
-        _tags = new InMemoryTagRegistry(_tagStore);
-        _datasets = new InMemoryDatasetRepository(_datasetStore);
-        _files = new LocalDatasetFileStore(_root);
-
-        var createdAt = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
-        var project = ScadaProject.Create(_projectId, "Postrojenje A", "owner-1", "owner-1", createdAt, ProjectConfigChangeReason.Created);
-        _projects.SaveAsync(project, ProjectConfigVersions.NotStored).GetAwaiter().GetResult();
+        _sink = _bench.Sink;
+        _clock = _bench.Clock;
     }
 
-    public void Dispose()
-    {
-        if (!Directory.Exists(_root))
-        {
-            return;
-        }
-
-        // A stored dataset file is read-only - that is how SC-11 keeps the source unchanged - and Windows
-        // refuses to delete it until the attribute is cleared.
-        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-        {
-            File.SetAttributes(file, FileAttributes.Normal);
-        }
-
-        Directory.Delete(_root, recursive: true);
-    }
+    public void Dispose() => _bench.Dispose();
 
     [Fact]
     public async Task ARow_IsNotPublishedBeforeItsTimeHasCome()
@@ -289,69 +250,16 @@ public sealed class DatasetReplayTests : IDisposable
         Assert.Empty(_sink.Readings);
     }
 
-    private async Task<DatasetReplay> Replay(
+    private Task<DatasetReplay> Replay(
         ReplaySegment? segment = null,
         ReplaySpeed? speed = null,
-        string fileName = "valid.csv")
-    {
-        var datasetId = await Import(fileName);
+        string fileName = "valid.csv") =>
+        _bench.ImportAndOpenAsync(fileName, segment, speed);
 
-        return await ReplayOf(datasetId, _sink, segment, speed);
-    }
+    private Task<DatasetReplay> ReplayOf(Guid datasetId, RecordingReadingSink? sink = null) =>
+        _bench.OpenAsync(datasetId, sink: sink);
 
-    private async Task<DatasetReplay> ReplayOf(
-        Guid datasetId,
-        RecordingReadingSink? sink = null,
-        ReplaySegment? segment = null,
-        ReplaySpeed? speed = null)
-    {
-        var dataset = await _datasets.GetAsync(datasetId);
-        Assert.NotNull(dataset);
+    private Task<Guid> Import(string fileName) => _bench.ImportAsync(fileName);
 
-        return await DatasetReplay.OpenAsync(
-            dataset,
-            segment ?? ReplaySegment.WholeOf(dataset),
-            speed ?? ReplaySpeed.Real,
-            _files,
-            new CsvDatasetRowReader(),
-            _tags,
-            sink ?? _sink,
-            _clock);
-    }
-
-    private async Task<Guid> Import(string fileName)
-    {
-        var handler = new ImportDatasetHandler(
-            _files,
-            new CsvDatasetRowReader(),
-            _datasets,
-            new DatasetTagRegistrar(_tags),
-            new ProjectLookup(_projects),
-            new InMemoryUnitOfWork(_projectStore, new IInMemoryTransactionParticipant[] { _tagStore, _datasetStore }),
-            new FixedTimeProvider(ImportedAt));
-
-        var command = new ImportDatasetCommand(
-            _projectId,
-            fileName,
-            new MemoryStream(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", fileName))),
-            new[]
-            {
-                Columns.Timestamp("timestamp"),
-                Columns.Float("level", "tank.level"),
-                Columns.Float("flow", "tank.flow"),
-                Columns.Label("attack")
-            },
-            User);
-
-        var result = await handler.HandleAsync(command);
-
-        return result.DatasetId;
-    }
-
-    private async Task<IReadOnlyList<Guid>> TagIds()
-    {
-        var tags = await _tags.ListAsync(_projectId);
-
-        return tags.Select(tag => tag.Id).ToList();
-    }
+    private Task<IReadOnlyList<Guid>> TagIds() => _bench.TagIdsAsync();
 }

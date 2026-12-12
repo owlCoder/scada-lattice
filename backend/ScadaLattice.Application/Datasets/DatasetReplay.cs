@@ -28,6 +28,9 @@ public sealed class DatasetReplay
     private readonly DatasetMapping _mapping;
     private readonly IReadOnlyDictionary<string, TagDefinition> _tagsByKey;
 
+    private readonly TimeSpan? _staleAfter;
+    private readonly Dictionary<Guid, TagTrail> _trails = new();
+
     private IReadOnlyList<DatasetRow> _rows = Array.Empty<DatasetRow>();
     private int _nextRow;
     private DateTimeOffset _startedAt;
@@ -42,7 +45,8 @@ public sealed class DatasetReplay
         IDatasetFileStore files,
         IDatasetRowReader reader,
         IDatasetReadingSink sink,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        TimeSpan? staleAfter)
     {
         _dataset = dataset;
         Segment = segment;
@@ -53,6 +57,7 @@ public sealed class DatasetReplay
         _reader = reader;
         _sink = sink;
         _timeProvider = timeProvider;
+        _staleAfter = staleAfter;
         _reachedDatasetTime = segment.From;
     }
 
@@ -80,6 +85,7 @@ public sealed class DatasetReplay
         ITagLookup tags,
         IDatasetReadingSink sink,
         TimeProvider timeProvider,
+        TimeSpan? staleAfter = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dataset);
@@ -90,6 +96,11 @@ public sealed class DatasetReplay
         ArgumentNullException.ThrowIfNull(tags);
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentNullException.ThrowIfNull(timeProvider);
+
+        if (staleAfter is not null && staleAfter.Value <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(staleAfter), staleAfter, "A freshness limit is longer than nothing.");
+        }
 
         var mapping = DatasetMapping.Create(dataset.Mappings, dataset.Columns);
         if (mapping.Mapping is null)
@@ -108,7 +119,7 @@ public sealed class DatasetReplay
             }
         }
 
-        return new DatasetReplay(dataset, segment, speed, mapping.Mapping, tagsByKey, files, reader, sink, timeProvider);
+        return new DatasetReplay(dataset, segment, speed, mapping.Mapping, tagsByKey, files, reader, sink, timeProvider, staleAfter);
     }
 
     /// <summary>
@@ -122,6 +133,7 @@ public sealed class DatasetReplay
         _rows = ReadSegmentRows();
         _nextRow = 0;
         CursorRow = 0;
+        _trails.Clear();
         _startedAt = _timeProvider.GetUtcNow();
         _reachedDatasetTime = Segment.From;
     }
@@ -163,6 +175,7 @@ public sealed class DatasetReplay
         _rows = Array.Empty<DatasetRow>();
         _nextRow = 0;
         CursorRow = 0;
+        _trails.Clear();
         _reachedDatasetTime = Segment.From;
     }
 
@@ -187,6 +200,11 @@ public sealed class DatasetReplay
             CursorRow = _rows[_nextRow].RowNumber;
             _nextRow++;
             published++;
+        }
+
+        foreach (var trail in _trails.Values)
+        {
+            PublishStaleIfDue(trail.Tag, datasetTime, now);
         }
 
         _reachedDatasetTime = datasetTime;
@@ -216,6 +234,14 @@ public sealed class DatasetReplay
     {
         var simulatedAt = ReplayClock.SimulatedAt(Segment, row.Timestamp);
 
+        // A gap in the file is noticed before the row that ends it: in the time of the dataset the tag went stale
+        // in between. Every tag that went stale is reported first and only then does the row go out, so the order
+        // of the readings does not depend on how coarsely the ticks happen to fall.
+        foreach (var column in _mapping.ValueColumns)
+        {
+            PublishStaleIfDue(_tagsByKey[column.TagKey], row.Timestamp, receivedAtUtc);
+        }
+
         foreach (var column in _mapping.ValueColumns)
         {
             var tag = _tagsByKey[column.TagKey];
@@ -229,6 +255,8 @@ public sealed class DatasetReplay
                 row.RowNumber,
                 simulatedAt,
                 receivedAtUtc));
+
+            Remember(tag, converted, row);
         }
     }
 
@@ -244,5 +272,72 @@ public sealed class DatasetReplay
         return read.Rows
             .Where(row => Segment.Contains(row.Timestamp))
             .ToList();
+    }
+    /// <summary>
+    /// Sends the last value of a tag once as <see cref="TagQuality.Stale"/> when no row has brought a new one for
+    /// longer than the freshness limit. The reading carries the value and the sequence of that last row, and the
+    /// simulation time at which it went stale, so it is the same in every run of the segment.
+    /// </summary>
+    /// <remarks>
+    /// Only a value can go stale. A tag whose last row was unusable has a BAD current reading, and nothing to
+    /// repeat, so it is left alone until a row brings a value again. The limit is compared strictly, as the
+    /// specification reads it: a value exactly as old as the limit is still fresh.
+    /// </remarks>
+    private void PublishStaleIfDue(TagDefinition tag, DateTimeOffset datasetTime, DateTimeOffset receivedAtUtc)
+    {
+        if (_staleAfter is null || !_trails.TryGetValue(tag.Id, out var trail) || trail.StaleSent)
+        {
+            return;
+        }
+
+        var staleAt = trail.RowTime + _staleAfter.Value;
+        if (datasetTime <= staleAt)
+        {
+            return;
+        }
+
+        _sink.Publish(TagReading.Create(
+            trail.Tag,
+            trail.Value,
+            TagQuality.Stale,
+            trail.Sequence,
+            ReplayClock.SimulatedAt(Segment, staleAt),
+            receivedAtUtc));
+
+        trail.StaleSent = true;
+    }
+
+    /// <summary>
+    /// Keeps what the tag last carried, so a gap after it can be reported. A row without a usable value leaves the
+    /// tag with nothing to repeat, and the trail goes with it.
+    /// </summary>
+    private void Remember(TagDefinition tag, ConvertedValue converted, DatasetRow row)
+    {
+        if (_staleAfter is null)
+        {
+            return;
+        }
+
+        if (converted.Value is null)
+        {
+            _trails.Remove(tag.Id);
+            return;
+        }
+
+        _trails[tag.Id] = new TagTrail(tag, converted.Value, row.RowNumber, row.Timestamp);
+    }
+
+    /// <summary>What a tag last carried, and whether its gap has already been reported.</summary>
+    private sealed class TagTrail(TagDefinition tag, TagValue value, long sequence, DateTimeOffset rowTime)
+    {
+        public TagDefinition Tag { get; } = tag;
+
+        public TagValue Value { get; } = value;
+
+        public long Sequence { get; } = sequence;
+
+        public DateTimeOffset RowTime { get; } = rowTime;
+
+        public bool StaleSent { get; set; }
     }
 }
