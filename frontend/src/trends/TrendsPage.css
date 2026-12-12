@@ -132,3 +132,105 @@
   font-size: 13px;
   font-weight: 600;
 }
+
+.trends-page {
+  --trend-line: #17b5ab;
+  --trend-uncertain: #ffad52;
+  --trend-bad: #ff5d64;
+  --trend-stale: #81919b;
+  --trend-zoom: rgba(129, 145, 155, 0.22);
+}
+
+:root[data-theme="light"] .trends-page {
+  --trend-line: #009488;
+  --trend-uncertain: #c98500;
+  --trend-bad: #b3203a;
+  --trend-stale: #687b84;
+}
+
+.trends-chart {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.trends-chart header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.trends-chart h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.trends-chart header p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.trends-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  list-style: none;
+}
+
+.trends-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trends-key {
+  width: 9px;
+  height: 9px;
+}
+
+.trends-key--good {
+  width: 16px;
+  height: 2px;
+  background: var(--trend-line);
+}
+
+.trends-key--uncertain {
+  background: var(--trend-uncertain);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.trends-key--stale {
+  border: 1.5px solid var(--trend-stale);
+  border-radius: 50%;
+}
+
+.trends-key--bad {
+  background: var(--trend-bad);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.trends-tooltip {
+  display: grid;
+  gap: 5px;
+}
+
+.trends-tooltip div {
+  display: grid;
+  grid-template-columns: 90px auto 1fr;
+  gap: 10px;
+}
+
+.trends-tooltip span,
+.trends-tooltip small {
+  color: var(--muted);
+}

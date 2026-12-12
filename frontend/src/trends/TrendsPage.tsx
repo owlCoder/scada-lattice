@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import Icon from '../components/ui/Icon'
 import { getTagHistory, HistoryRequestError, listInstances } from './api'
 import {
@@ -7,6 +7,8 @@ import {
 } from './filters'
 import type { HistoryBucket, HistoryReading, HistoryTag, InstanceOption, Quality, TagHistoryResponse, TimeField } from './types'
 import './TrendsPage.css'
+
+const TrendChart = lazy(() => import('./TrendChart'))
 
 type Load<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; result: T }
 
@@ -129,6 +131,9 @@ export default function TrendsPage({ projectId, loadInstances = listInstances, l
   const simulated = draft.timeField === 'simulatedAt'
   const isChecked = (tagId: string) => draft.tagIds.length === 0 || draft.tagIds.includes(tagId)
   const checkedCount = draft.tagIds.length || tags.length
+  const sourceName = instances.kind === 'ready'
+    ? instances.result.find(instance => instance.instanceId === instanceId)?.name ?? instanceId
+    : instanceId
 
   return <div className="trends-page">
     <Heading />
@@ -250,7 +255,7 @@ export default function TrendsPage({ projectId, loadInstances = listInstances, l
       <button type="button" className="button button--compact" onClick={reload}>Retry</button>
     </div>}
 
-    {instanceId && history.kind === 'ready' && <TagSummary result={history.result} />}
+    {instanceId && history.kind === 'ready' && <TagSummary result={history.result} sourceName={sourceName} />}
   </div>
 }
 
@@ -264,7 +269,7 @@ function Heading() {
   </div>
 }
 
-function TagSummary({ result }: { result: TagHistoryResponse }) {
+function TagSummary({ result, sourceName }: { result: TagHistoryResponse; sourceName: string }) {
   if (result.readings.length === 0 && result.buckets.length === 0) {
     return <div className="empty-state" role="status">
       <div className="empty-icon"><Icon name="chart" size={24} /></div>
@@ -283,6 +288,9 @@ function TagSummary({ result }: { result: TagHistoryResponse }) {
         ? <ReadingCard key={tag.tagId} tag={tag} timeField={result.timeField} readings={result.readings.filter(reading => reading.tagId === tag.tagId)} />
         : <BucketCard key={tag.tagId} tag={tag} result={result} buckets={result.buckets.filter(bucket => bucket.tagId === tag.tagId)} />)}
     </section>
+    <Suspense fallback={<div className="empty-state" role="status"><p>Loading chart…</p></div>}>
+      <TrendChart result={result} sourceName={sourceName} />
+    </Suspense>
   </>
 }
 
@@ -328,7 +336,7 @@ function BucketCard({ tag, result, buckets }: { tag: HistoryTag; result: TagHist
       <strong className="mono">{tag.key}</strong>
       {latest && (latest.hasBadOrStale
         ? <span className="status status--stale">Includes bad or stale</span>
-        : <span className="status status--good">Reliable</span>)}
+        : <span className="status status--good">No bad or stale</span>)}
     </header>
     <p className="trends-value">
       {latest ? formatValue(latest.value) : '—'}
