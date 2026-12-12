@@ -2,8 +2,10 @@ using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
 using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
+using ScadaLattice.Adapters.Rest.Events;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Application.Abstractions;
+using ScadaLattice.Application.Audit;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Infrastructure.Development;
@@ -32,6 +34,7 @@ builder.Services.AddScoped<ProjectTransferService>();
 builder.Services.AddScoped<IProjectConfigurationCopyPort, ProjectConfigurationCopyService>();
 builder.Services.AddScoped<ExportProjectHandler>();
 builder.Services.AddScoped<ImportProjectHandler>();
+builder.Services.AddScoped<SearchAuditEventsHandler>();
 
 var projectStorage = builder.Configuration["Projects:Storage"]
     ?? (builder.Environment.IsDevelopment() ? "InMemory" : "Postgres");
@@ -83,6 +86,7 @@ builder.Services.AddSwaggerGen(options =>
             + "Names are case-sensitive and unique per owner. Owner and actor come from the authenticated context."
     });
     options.OperationFilter<ProjectOpenApiOperationFilter>();
+    options.OperationFilter<EventsOpenApiOperationFilter>();
 });
 
 var app = builder.Build();
