@@ -5,7 +5,6 @@ using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Events;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Application.Abstractions;
-using ScadaLattice.Application.Audit;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Infrastructure.Development;
@@ -13,6 +12,7 @@ using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.Infrastructure.AuditRepository;
+using ScadaLattice.Application.Audit;
 
 var builder = WebApplication.CreateBuilder(args);
 
