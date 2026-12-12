@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import Icon from '../components/ui/Icon'
-import { getTagHistory, HistoryRequestError, listInstances } from './api'
+import { downloadHistoryCsv, getTagHistory, HistoryRequestError, listInstances } from './api'
 import {
   aggregations, buildQuery, defaultFilters, filterFieldOf, rangePresets,
   type FilterErrors, type Filters,
 } from './filters'
-import type { HistoryBucket, HistoryReading, HistoryTag, InstanceOption, Quality, TagHistoryResponse, TimeField } from './types'
+import type { HistoryBucket, HistoryQuery, HistoryReading, HistoryTag, InstanceOption, Quality, TagHistoryResponse, TimeField } from './types'
 import './TrendsPage.css'
 
 const TrendChart = lazy(() => import('./TrendChart'))
@@ -16,6 +16,7 @@ type TrendsPageProps = {
   projectId?: string
   loadInstances?: typeof listInstances
   loadHistory?: typeof getTagHistory
+  downloadCsv?: typeof downloadHistoryCsv
 }
 
 const qualityLabels: Record<Quality, string> = {
@@ -29,7 +30,9 @@ const utc = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
 })
 
-export default function TrendsPage({ projectId, loadInstances = listInstances, loadHistory = getTagHistory }: TrendsPageProps) {
+export default function TrendsPage({
+  projectId, loadInstances = listInstances, loadHistory = getTagHistory, downloadCsv = downloadHistoryCsv,
+}: TrendsPageProps) {
   const [instances, setInstances] = useState<Load<InstanceOption[]>>({ kind: 'loading' })
   const [instanceId, setInstanceId] = useState('')
   const [tags, setTags] = useState<HistoryTag[]>([])
@@ -37,6 +40,7 @@ export default function TrendsPage({ projectId, loadInstances = listInstances, l
   const [applied, setApplied] = useState<Filters>(defaultFilters)
   const [errors, setErrors] = useState<FilterErrors>({})
   const [history, setHistory] = useState<Load<TagHistoryResponse>>({ kind: 'loading' })
+  const [shownQuery, setShownQuery] = useState<HistoryQuery>()
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -60,6 +64,7 @@ export default function TrendsPage({ projectId, loadInstances = listInstances, l
     loadHistory(query, controller.signal).then(result => {
       if (controller.signal.aborted) return
       setHistory({ kind: 'ready', result })
+      setShownQuery(query)
       if (query.tagIds.length === 0) setTags(result.tags)
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return
@@ -255,7 +260,10 @@ export default function TrendsPage({ projectId, loadInstances = listInstances, l
       <button type="button" className="button button--compact" onClick={reload}>Retry</button>
     </div>}
 
-    {instanceId && history.kind === 'ready' && <TagSummary result={history.result} sourceName={sourceName} />}
+    {instanceId && history.kind === 'ready' && <>
+      {shownQuery && hasData(history.result) && <CsvExport query={shownQuery} download={downloadCsv} />}
+      <TagSummary result={history.result} sourceName={sourceName} />
+    </>}
   </div>
 }
 
@@ -269,8 +277,38 @@ function Heading() {
   </div>
 }
 
+function CsvExport({ query, download }: { query: HistoryQuery; download: typeof downloadHistoryCsv }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function run() {
+    setBusy(true)
+    setError('')
+    try {
+      await download(query)
+    } catch (failure) {
+      setError(messageOf(failure, 'Could not export signal history.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <>
+    <div className="trends-export">
+      <p>CSV contains the raw readings of the period and signals shown below, with time, quality and source.</p>
+      <button type="button" className="button button--secondary" disabled={busy} onClick={run}>
+        <Icon name="download" size={14} />{busy ? 'Exporting…' : 'Export CSV'}
+      </button>
+    </div>
+    {error && <div className="inline-error" role="alert">
+      <Icon name="warning" size={14} />
+      <span>CSV was not exported. {error}</span>
+    </div>}
+  </>
+}
+
 function TagSummary({ result, sourceName }: { result: TagHistoryResponse; sourceName: string }) {
-  if (result.readings.length === 0 && result.buckets.length === 0) {
+  if (!hasData(result)) {
     return <div className="empty-state" role="status">
       <div className="empty-icon"><Icon name="chart" size={24} /></div>
       <h2>No readings</h2>
@@ -353,6 +391,10 @@ function TimeLabel({ timeField, utcTime, seconds }: { timeField: TimeField; utcT
   if (timeField === 'simulatedAt' && seconds !== null) return <time className="mono">t = {seconds} s</time>
   if (utcTime) return <time className="mono" dateTime={utcTime}>{utc.format(new Date(utcTime))} UTC</time>
   return null
+}
+
+function hasData(result: TagHistoryResponse) {
+  return result.readings.length > 0 || result.buckets.length > 0
 }
 
 function formatValue(value: HistoryReading['value']) {

@@ -41,8 +41,22 @@ export async function getTagHistory(query: HistoryQuery, signal: AbortSignal): P
   return await response.json() as TagHistoryResponse
 }
 
-export function historyExportUrl(query: HistoryQuery) {
-  return historyUrl + '/export?' + toSearchParams(query)
+export async function downloadHistoryCsv(query: HistoryQuery) {
+  const raw: HistoryQuery = { ...query, aggregation: 'raw', bucketSeconds: undefined, limit: undefined }
+  const response = await fetch(historyUrl + '/export?' + toSearchParams(raw))
+  await checkResponse(response)
+  const filename = response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/i)?.[1]
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename ?? 'tag-history.csv'
+  document.body.append(link)
+  try {
+    link.click()
+  } finally {
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 }
 
 export function toSearchParams(query: HistoryQuery) {

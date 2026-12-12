@@ -234,3 +234,18 @@
 .trends-tooltip small {
   color: var(--muted);
 }
+
+.trends-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.trends-export p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
