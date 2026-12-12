@@ -1,0 +1,134 @@
+.trends-filters {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.trends-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.trends-filters .field {
+  flex: 1 1 170px;
+  margin-bottom: 0;
+}
+
+.trends-filters .trends-field--short {
+  flex: 0 1 120px;
+}
+
+.trends-filters .field input,
+.trends-filters .field select {
+  font-size: 12px;
+}
+
+.trends-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.trends-tags legend {
+  float: left;
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.trends-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.trends-tag small {
+  color: var(--muted);
+}
+
+.trends-filter-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.trends-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--orange) 30%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--orange) 8%, transparent);
+  color: var(--orange);
+  font-size: 11px;
+}
+
+.trends-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.trends-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.trends-card--unreliable {
+  border-style: dashed;
+  border-color: var(--border-bright);
+}
+
+.trends-card--unreliable .trends-value {
+  color: var(--muted);
+}
+
+.trends-card--muted .trends-value {
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.trends-card header,
+.trends-card footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trends-card footer {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.trends-card footer time {
+  white-space: nowrap;
+}
+
+.trends-value {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.trends-value small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
