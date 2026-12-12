@@ -61,6 +61,29 @@ Filteri (svi opcioni, kombinuju se sa I): `ProjectId`, `Category`, `ActorId`, `I
 Podrazumevano najnovije prvo; `Page` ≥ 1, `PageSize` 1..200 (podrazumevano 50). Istovremeni događaji se sortiraju po `id`.
 Neispravan upit baca `InvalidAuditQueryException` (kod `AUDIT_QUERY_INVALID`, HTTP 400).
 
+## API
+
+`GET /api/v1/events`, samo čitanje. Kontroler: `Rest/Events/EventsController.cs`. Pristup proverava `Application/Audit/SearchAuditEventsHandler.cs`.
+
+| Parametar | Obavezan | Format |
+|---|---|---|
+| `projectId` | da | UUID |
+| `category` | ne | `SECURITY`, `CONFIGURATION` ili `PROCESS` |
+| `actorId`, `correlationId` | ne | tekst, tačno poklapanje |
+| `instanceId` | ne | UUID |
+| `from` (uključivo), `to` (isključivo) | ne | ISO 8601; bez pomeraja se računa kao UTC. Znak `+` u adresi piše se kao `%2B`. |
+| `page`, `pageSize` | ne | podrazumevano 1 i 50, najviše 200 po strani |
+
+Prazan parametar (`category=`) je isto kao da nije poslat. Odgovor: `items`, `totalCount`, `page`, `pageSize`. `previousState` i `newState` su JSON tekst, ne ugnježdeni objekti.
+
+| Status | `code` | Kada |
+|---|---|---|
+| 400 | `VALIDATION_ERROR`, uz `details.reasonCode` = `AUDIT_QUERY_INVALID` | nedostaje `projectId` ili je neki filter neispravan |
+| 401 | `UNAUTHENTICATED` | korisnik nije prijavljen |
+| 404 | `NOT_FOUND` | projekat ne postoji ili ga korisnik ne vidi; odgovor je isti |
+
+`projectId` je obavezan jer bi pretraga bez njega vratila događaje svih projekata. Zato se događaji bez projekta (npr. `auth.login`) ne vide kroz ovaj API.
+
 ## Greške
 
 | Izuzetak | Kod |
@@ -71,5 +94,6 @@ Neispravan upit baca `InvalidAuditQueryException` (kod `AUDIT_QUERY_INVALID`, HT
 
 ## Otvoreno
 
-- Ko sme da čita audit: specifikacija ne kaže, odlučuje tim.
-- PostgreSQL skladište (Vojin).
+- Ko sme da čita audit: specifikacija ne kaže, odlučuje tim. Do tada audit projekta čita svako ko sme da čita projekat (`TODO (SC-12)` u `SearchAuditEventsHandler`).
+- `Audit:Storage` (InMemory ili Postgres) u `Program.cs`. Skladište je sada registrovano samo u Development okruženju.
+- `Page` nema gornju granicu, pa za ogroman broj strane `(Page - 1) * PageSize` prekorači `int`.
