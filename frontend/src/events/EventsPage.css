@@ -1,0 +1,128 @@
+.events-filters {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.events-filters .field {
+  flex: 1 1 170px;
+  margin-bottom: 0;
+}
+
+.events-filters .field input,
+.events-filters .field select {
+  font-size: 12px;
+}
+
+.events-filter-actions {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 1px;
+}
+
+.events-flow {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.events-flow .mono {
+  color: var(--accent);
+}
+
+.events-page .inline-error .button {
+  margin-left: auto;
+}
+
+.events-clear {
+  margin-top: 14px;
+}
+
+.events-row td:first-child {
+  white-space: nowrap;
+}
+
+.events-row--succeeded td:first-child {
+  box-shadow: inset 3px 0 0 var(--green);
+}
+
+.events-row--denied td:first-child {
+  box-shadow: inset 3px 0 0 var(--red);
+}
+
+.events-row--failed td:first-child {
+  box-shadow: inset 3px 0 0 var(--orange);
+}
+
+.events-row--denied {
+  background: color-mix(in srgb, var(--red) 4%, transparent);
+}
+
+.events-row .status svg {
+  flex: none;
+}
+
+.events-row .text-button {
+  padding: 0;
+  text-decoration: underline dotted;
+}
+
+.events-details td {
+  height: auto;
+  background: var(--surface-2);
+}
+
+.events-details dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 16px;
+  margin: 0;
+}
+
+.events-details dt {
+  margin-bottom: 6px;
+  color: var(--subtle);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+}
+
+.events-details dd {
+  margin: 0;
+}
+
+.events-details pre {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: 11px "JetBrains Mono", monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.events-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.events-pagination span {
+  margin-right: auto;
+}
+
+.events-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
