@@ -7,9 +7,11 @@ import AllProjectsPage from "./AllProjectsPage";
 import OverviewPage from "./OverviewPage";
 import { useNavigate } from "react-router-dom";
 import type { ScadaProject } from "../models/projects/ScadaProject";
+import TrendsPage from "../trends/TrendsPage";
 
-const pages: Partial<Record<Page, React.ComponentType>> = {     // later extract to a separate file and import it here
+const pages: Partial<Record<Page, React.ComponentType<{ projectId?: string }>>> = {     // later extract to a separate file and import it here
     overview: OverviewPage,
+    trends: TrendsPage,
 };
 
 export default function Dashboard() {
@@ -48,7 +50,7 @@ export default function Dashboard() {
                 {page === "projects" ? (
                     <AllProjectsPage setSelectedProject={setSelectedProject} onOpenProject={() => setPage("overview")} />
                 ) : (
-                    <CurrentPage />
+                    <CurrentPage key={selectedProject?.id} projectId={selectedProject?.id} />
                 )}
             </main>
         </div>
