@@ -1,4 +1,5 @@
 import { demoExport, readDemoExport } from './dev/transfer.ts'
+import { historyMiddleware } from './dev/history.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { nameError } from './src/projects/name.ts'
 import react from '@vitejs/plugin-react'
@@ -20,6 +21,13 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'SC01_')
   return {
     plugins: [react(), tailwindcss(), {
+      name: 'sc07-demo-history',
+      apply: 'serve',
+      configureServer(server) {
+        if (env.SC01_API_TARGET) return
+        server.middlewares.use(historyMiddleware())
+      },
+    }, {
       name: 'sc01-demo-project-list',
       apply: 'serve',
       configureServer(server) {
