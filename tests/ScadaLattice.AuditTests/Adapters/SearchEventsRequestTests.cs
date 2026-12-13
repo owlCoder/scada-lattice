@@ -62,6 +62,12 @@ public sealed class SearchEventsRequestTests
             new SearchEventsRequest { From = "2026-10-08" }.ToQuery().From);
     }
 
+    [Fact]
+    public void Largest_page_that_can_be_skipped_to_is_accepted()
+    {
+        Assert.Equal(int.MaxValue, new SearchEventsRequest { Page = "2147483647", PageSize = "1" }.ToQuery().Page);
+    }
+
     public static TheoryData<SearchEventsRequest> MalformedRequests => new()
     {
         new SearchEventsRequest { ProjectId = "abc" },
@@ -73,7 +79,10 @@ public sealed class SearchEventsRequestTests
         new SearchEventsRequest { To = "08/10/2026" },
         new SearchEventsRequest { Page = "two" },
         new SearchEventsRequest { PageSize = "1.5" },
-        new SearchEventsRequest { PageSize = "99999999999" }
+        new SearchEventsRequest { PageSize = "99999999999" },
+        new SearchEventsRequest { Page = "42949673", PageSize = "100" },
+        new SearchEventsRequest { ActorId = "operator\0" },
+        new SearchEventsRequest { CorrelationId = "req\n0001" }
     };
 
     [Theory]

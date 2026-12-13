@@ -55,16 +55,34 @@ public sealed class SearchEventsRequest
     public string? PageSize { get; init; }
 
     /// <summary>Throws <see cref="InvalidAuditQueryException"/> when a value has the wrong format.</summary>
-    public AuditEventQuery ToQuery() => new(
-        ProjectId: ParseId(ProjectId, "projectId"),
-        Category: ParseCategory(Category),
-        ActorId: ActorId,
-        InstanceId: ParseId(InstanceId, "instanceId"),
-        From: ParseTime(From, "from"),
-        To: ParseTime(To, "to"),
-        CorrelationId: CorrelationId,
-        Page: ParseNumber(Page, "page") ?? 1,
-        PageSize: ParseNumber(PageSize, "pageSize") ?? AuditEventQuery.DefaultPageSize);
+    public AuditEventQuery ToQuery()
+    {
+        var page = ParseNumber(Page, "page") ?? 1;
+        var pageSize = ParseNumber(PageSize, "pageSize") ?? AuditEventQuery.DefaultPageSize;
+
+        // The stores compute the number of skipped events as an int, which a huge page number would overflow.
+        if ((page - 1L) * pageSize > int.MaxValue)
+        {
+            throw new InvalidAuditQueryException("page is too large.");
+        }
+
+        return new AuditEventQuery(
+            ProjectId: ParseId(ProjectId, "projectId"),
+            Category: ParseCategory(Category),
+            ActorId: ParseText(ActorId, "actorId"),
+            InstanceId: ParseId(InstanceId, "instanceId"),
+            From: ParseTime(From, "from"),
+            To: ParseTime(To, "to"),
+            CorrelationId: ParseText(CorrelationId, "correlationId"),
+            Page: page,
+            PageSize: pageSize);
+    }
+
+    // Stored identifiers never contain control characters, and PostgreSQL fails on a null character.
+    private static string? ParseText(string? value, string name) =>
+        value is not null && value.Any(char.IsControl)
+            ? throw new InvalidAuditQueryException($"{name} cannot contain control characters.")
+            : value;
 
     private static Guid? ParseId(string? value, string name)
     {

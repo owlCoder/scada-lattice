@@ -108,6 +108,9 @@ public sealed class EventsHttpTests
     [InlineData("?projectId=00000000-0000-0000-0000-000000000100&category=OTHER")]
     [InlineData("?projectId=00000000-0000-0000-0000-000000000100&page=0")]
     [InlineData("?projectId=00000000-0000-0000-0000-000000000100&pageSize=201")]
+    [InlineData("?projectId=00000000-0000-0000-0000-000000000100&page=42949673&pageSize=100")]
+    [InlineData("?projectId=00000000-0000-0000-0000-000000000100&actorId=%00")]
+    [InlineData("?projectId=00000000-0000-0000-0000-000000000100&correlationId=a%00b")]
     [InlineData("?projectId=00000000-0000-0000-0000-000000000100&from=yesterday")]
     [InlineData("?projectId=00000000-0000-0000-0000-000000000100&from=2026-10-09&to=2026-10-08")]
     public async Task Unusable_query_is_a_validation_error(string queryString)

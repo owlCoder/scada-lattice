@@ -96,4 +96,4 @@ Prazan parametar (`category=`) je isto kao da nije poslat. Odgovor: `items`, `to
 
 - Ko sme da čita audit: specifikacija ne kaže, odlučuje tim. Do tada audit projekta čita svako ko sme da čita projekat (`TODO (SC-12)` u `SearchAuditEventsHandler`).
 - `Audit:Storage` (InMemory ili Postgres) u `Program.cs`. Skladište je sada registrovano samo u Development okruženju.
-- `Page` nema gornju granicu, pa za ogroman broj strane `(Page - 1) * PageSize` prekorači `int`.
+- `AuditEventQuery.Validate()` ne ograničava `Page` odozgo, pa u oba skladišta `(Page - 1) * PageSize` može da prekorači `int`. API takav zahtev odbija sa 400, ali drugi pozivaoci skladišta nisu zaštićeni.
