@@ -4,7 +4,7 @@ using ScadaLattice.Domain.Tags.Quality;
 namespace ScadaLattice.Infrastructure.CurrentTagValues;
 
 /// <summary>
-/// Current values in memory, until the durable store of member 4 exists.
+/// Current values in memory, until the durable store exists.
 /// One lock around every operation makes the check and the write atomic.
 /// </summary>
 public sealed class InMemoryCurrentTagValueStore : ICurrentTagValueStore
@@ -41,32 +41,32 @@ public sealed class InMemoryCurrentTagValueStore : ICurrentTagValueStore
             var outcome = ReadingOrderRule.Decide(current?.Reading, reading);
             if (outcome == ReadingOrderOutcome.Current)
             {
-                _values[reading.TagId] = new CurrentTagValue(reading, reading.Quality);
+                _values[reading.TagId] = current is not null && StaleRule.IsFrozen(current.Reading, reading)
+                    ? current.Repeat(reading)
+                    : CurrentTagValue.Of(reading);
             }
 
             return Task.FromResult(outcome);
         }
     }
 
-    public Task<bool> MarkStaleAsync(
+    public Task MarkStaleAsync(
         Guid projectId,
         Guid tagId,
-        long expectedSequence,
+        DateTimeOffset expectedMeasuredAt,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
-            if (!_values.TryGetValue(tagId, out var current)
-                || current.Reading.ProjectId != projectId
-                || current.Reading.Sequence != expectedSequence
-                || current.Quality == TagQuality.Stale)
+            if (_values.TryGetValue(tagId, out var current)
+                && current.Reading.ProjectId == projectId
+                && current.MeasuredAt == expectedMeasuredAt)
             {
-                return Task.FromResult(false);
+                _values[tagId] = current.AsStale();
             }
 
-            _values[tagId] = new CurrentTagValue(current.Reading, TagQuality.Stale);
-            return Task.FromResult(true);
+            return Task.CompletedTask;
         }
     }
 }
