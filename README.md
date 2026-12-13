@@ -6,6 +6,10 @@ Course: Information Security of Infrastructure Systems, Faculty of Technical Sci
 
 ## ER Diagram
 [Link to ER Diagram](https://excalidraw.com/#room=4ec1cef5097a63f34463,4MOcx-Uqw4HcIHEm3dWiVA)
+
+## Design
+[Link to Figma design](https://www.figma.com/make/iQLFAmSLAgQ3RLFxawVvm7/Modern-React-Frontend?t=YYAqHIKh07wwEunB-1)
+
 ## Scope
 
 - Create SCADA projects with tags, HMI screens, alarms, and access permissions.
@@ -66,6 +70,7 @@ Docker starts an empty database. It does not create the project tables. After `p
 ```bash
 dotnet tool restore
 dotnet dotnet-ef database update --project ScadaLattice.Infrastructure
+```
 
 The `postgres` service should become `healthy`. PostgreSQL listens on `localhost:5432`. The values in `.env` are applied only on the first start. To reset the database (deletes all data):
 
@@ -79,10 +84,34 @@ Open `backend/ScadaLattice.sln` in Visual Studio, set `ScadaLattice.Adapters` as
 
 ### 4. Frontend
 
+To set up and run the frontend for the first time, use the following commands:
+
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
 Open `http://localhost:5173/`.
+
+### SC-01 Projects
+
+From the repository root, run `npm --prefix frontend ci` and `npm --prefix frontend run dev`. Open `http://localhost:5173/projects`. The default development server uses in-memory demo projects. Set `SC01_API_TARGET` to the backend origin before starting Vite to use the real API. The normal API expects an authenticated identity from SC-12.
+
+Use **New project** to create a project. Select its name for its ID and version history. **Copy** creates a separate project. **Export** offers an HTML report for reading and a JSON file for importing. To try **Import**, select [Postrojenje A](examples/sc01/postrojenje-a.json). A successful import creates a new ID at version 1 with an `IMPORTED` history entry. Enter a different name when importing a project whose name you already own.
+
+#### Browser acceptance tests
+
+Run from the repository root:
+
+```sh
+npm --prefix frontend ci
+cd tests/e2e/sc01
+npm ci
+npx playwright install chromium
+npm test
+```
+
+Playwright starts Vite on loopback port 5179 and a dedicated ASP.NET Core host on 5271. The host loads the project's controllers, application handlers and repositories and supplies a test identity for the run. The four tests cover creation, copying, JSON export and reimport, and rejection of an unsupported version. Development authorization and audit adapters are used while SC-12 and SC-09 are pending.
+
+The default test storage is in memory. To exercise persistence, set `SC01_E2E_DATABASE` to an Npgsql connection string for a dedicated local test database before running the suite. The test host applies the project migrations and leaves the resulting test data there. On machines with Microsoft Edge installed, setting `SC01_BROWSER_CHANNEL=msedge` uses Edge in place of bundled Chromium. Run frontend component tests separately with `npm --prefix frontend test` from the repository root.

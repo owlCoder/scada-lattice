@@ -11,6 +11,7 @@ Ovaj deo ne prima telemetriju, ne računa kvalitet i ne čuva očitavanja. To ra
 | model, pravila, portovi, izuzeci | `backend/ScadaLattice.Domain/Tags/` |
 | memorijski registar i registracija servisa | `backend/ScadaLattice.Infrastructure/TagRegistry/` |
 | sekcija `"tags"` (`TagsConfigSection`) i njen format | `backend/ScadaLattice.Application/Tags/` |
+| tagovi iz SC-02 manifesta (`SimulatorTagRegistrar`) | `backend/ScadaLattice.Application/Tags/` |
 | testovi i zajednički primeri | `tests/ScadaLattice.TagTests/` |
 
 Domen ne referencira bazu, HTTP ni ORM.
@@ -24,7 +25,9 @@ Tag ima dva identiteta i oba su trajna:
 | `Id` | `Guid` | HMI vezivanje, istorija, alarmi, izvoz i uvoz (`IIdMap.Map("tag", id)`) |
 | prirodni ključ | (`ProjectId`, `SourceId`, `Key`) | prijem telemetrije, koja šalje tekstualni `tagId` |
 
-`Key` je tekstualni `tagId` iz manifesta i telemetrije (`level`, `pump.enabled`). Jedinstven je unutar jednog izvora. Dve instance istog modela, ili simulator i CSV skup, mogu imati isti `Key` bez mešanja (AT-SC-01).
+`Key` je tekstualni `tagId` iz manifesta i telemetrije (`level`, `pump_enabled`, `pump.enabled`). Jedinstven je unutar jednog izvora. Dve instance istog modela, ili simulator i CSV skup, mogu imati isti `Key` bez mešanja (AT-SC-01).
+
+**Pažnja na ime:** SDK SC-02 tekstualni ključ zove `TagId` (`TagDescriptor.Id` u manifestu, `TagSample.TagId` u izlazu modela). **To je naš `Key`.** Kod nas su `TagDefinition.Id` i `TagReading.TagId` uvek `Guid`.
 
 Izvor (atribut „source” iz 4.1) čine `SourceKind` i `SourceId`:
 
@@ -78,6 +81,12 @@ Svaki upit je ograničen na projekat. Tag drugog projekta ponaša se kao da ne p
 
 Definicije se ne menjaju: izmena znači uklanjanje i ponovno dodavanje. Dodavanje i uklanjanje tagova menja konfiguraciju projekta. Pozivalac zato u istom `IUnitOfWork` poziva i `IProjectLookup.RecordConfigurationChangeAsync`, kao što to radi SC-01.
 
+### Verzija
+
+„Verzija” iz tabele modula u poglavlju 2 specifikacije (Tag servis: „definicije signala, aktuelno stanje, izvor, kvalitet, verzija”) prati se kao **`configVersion` projekta**. Ona se podiže u **istom unit of work-u** u kom se tagovi upišu. Na primer, `RegisterInstanceHandler` (SC-02) u jednom unit of work-u podiže verziju projekta i upisuje tagove i instancu. Ako bilo šta padne, ne ostaje ni nova verzija ni tagovi.
+
+**Tagovi nemaju zasebnu verziju**, jer su nepromenljivi. Promena znači novi tag pod novim `Id`-jem, a to je nova verzija konfiguracije projekta. Uvoz i kopiranje kroz sekciju `"tags"` ne podižu verziju, jer odredišni projekat nastaje u verziji 1 (`IMPORTED`, odnosno `COPIED`).
+
 ## Izuzeci
 
 Svi nasleđuju `TagException` i imaju stabilan `Code`. Poruke ne sadrže poslate vrednosti.
@@ -110,7 +119,7 @@ services.AddTagsConfigSection();     // sekcija "tags"; posle sekcije instanci, 
 
 `AddTagsConfigSection` baca `InvalidOperationException` ako `ITagRegistry` nije registrovan pre nje. Dvostruki poziv nema efekta.
 
-Registracija još nije u `Program.cs`, da ne bude konflikta sa granom `sc01`.
+**`ITagRegistry` za sada postoji samo kao InMemory, pa registracija u `Program.cs` čeka Postgres registar tagova (član 4).** To važi i za SC-02: `RegisterInstanceHandler` sada traži `SimulatorTagRegistrar`, a on `ITagRegistry`. Ko bude registrovao SC-02 u `Program.cs`, registruje i tagove: danas je to `AddInMemoryTagRegistry`, koji daje i `ITagRegistry` i `SimulatorTagRegistrar`. Danas `Program.cs` ne registruje ni SC-02 ni SC-04, pa se ništa ne kvari.
 
 ## Sekcija `"tags"` (izvoz, uvoz, kopiranje)
 
@@ -200,6 +209,30 @@ services.AddTagsConfigSection();   // SC-04
 // SC-05: sekcija ekrana
 ```
 
+## Povezivanje sa SC-02 (registracija instance)
+
+Kad SC-02 registruje instancu, njeni tagovi iz manifesta upisuju se u registar u **istom unit of work-u**. To radi `SimulatorTagRegistrar` (`backend/ScadaLattice.Application/Tags/`).
+
+| Manifest (`TagDescriptor`, SDK) | `TagDefinition` |
+| --- | --- |
+| — | `Id` = novi `Guid` |
+| — | `ProjectId` = projekat instance |
+| — | `SourceKind` = `Simulator`, `SourceId` = Id instance |
+| `id` | `Key` |
+| `type`: `Float` / `Integer` / `Boolean` | `DataType` |
+| `access`: `Read` / `ReadWrite` | `Access` |
+| `unit` | `Unit` |
+| `min`, `max` (`double`) | `Range` kao `TagValue` tipa taga; za `integer` ceo broj u opsegu `long`, pretvoren bez gubitka |
+
+- **Smeštaj:** `ScadaLattice.Application` već referencira SDK (dodao ga je SC-02). SDK je stabilan ugovor bez zavisnosti, a ne konkretan simulator, pa je ta zavisnost dozvoljena. `Domain` ne zna za SDK. Zato preslikavanje ne traži adapter u Infrastructure.
+- **Poziv u SC-02:** `RegisterInstanceHandler` dobija `SimulatorTagRegistrar` kroz konstruktor.
+  - Uz ostale provere, **pre unit of work-a**, poziva `SimulatorTagRegistrar.Validate(factory.Manifest.Tags)`, pa loš manifest pada pre prvog upisa.
+  - U unit of work-u poziva `RegisterAsync` **pre** upisa instance. Prodavnica tagova se vraća zajedno sa unit of work-om, a InMemory repozitorijum instanci ne. Ako upis tagova padne, nema ni instance ni podignute verzije projekta; ako upis instance padne, tagovi se vraćaju.
+- **DI:** `AddInMemoryTagRegistry()` registruje i `SimulatorTagRegistrar` (scoped, da odgovara i budućem registru u bazi). SC-02 handler se zato sklapa iz kontejnera bez dodatnih registracija.
+- **Upis** je jedan `ITagRegistry.AddAsync`, dakle sve ili ništa.
+- **Neispravan manifest** se odbija sa `InvalidTagDefinitionException` (`TAG_DEFINITION_INVALID`). `Field` pokazuje tag i polje u manifestu, npr. `tags[1].unit`. Pravila su ista kao za svaki tag: bez jedinice i opsega na `boolean`, `min < max`, za `integer` ceo broj u opsegu `long`, ispravan ključ, jedinica do 16 znakova, isti `id` samo jednom. To je greška u definiciji simulatora, a ne u zahtevu korisnika.
+- `SimulatorTagRegistrar.Validate(tags)` proverava manifest bez upisa (za proveru pri startu, vidi predloge za SC-02).
+
 ## Dogovori za druge timove
 
 **SC-02**
@@ -207,6 +240,12 @@ services.AddTagsConfigSection();   // SC-04
 2. **Pri uvozu i kopiranju sekcija instanci ne registruje tagove iz manifesta.** Tagove u prenosu daje samo sekcija `"tags"`; inače dolazi do `DuplicateTagException`.
 3. Sekcija instanci se registruje pre `"tags"`. Kad postoji, SC-04 dodaje `References ("instance", sourceId)` za simulatorske izvore i podiže verziju sekcije `tags` na `"2.0"`. Fajlovi sa `tags` `"1.0"` se tada odbijaju greškom verzije.
 4. Brisanje instance poziva `ITagRegistry.RemoveSourceAsync`.
+5. Registracija instance upisuje tagove preko `SimulatorTagRegistrar`, u istom unit of work-u i pre upisa instance (vidi „Povezivanje sa SC-02”).
+
+**Predlozi za SC-02**
+1. **Proveriti manifeste već pri pravljenju `SimulatorCatalog`-a** (pri startu aplikacije), pozivom `SimulatorTagRegistrar.Validate(factory.Manifest.Tags)`. Neispravan simulator bi tada pukao odmah, a ne pri prvoj registraciji instance.
+2. **Pooštriti `contracts/simulator-manifest/manifest.schema.json` po našim pravilima:** bez `unit`, `min` i `max` na `boolean` tagu, `min < max` (šema to ne može da izrazi, pa bar opis), i celi brojevi (`"type": "integer"`) za granice `integer` taga. Šema `contracts/project-export/sections/tags.schema.json` ima primer sa `if`/`then`.
+3. **`RegisterInstanceResult` da vraća naše Id-jeve tagova** (`TagDefinition.Id` uz ključ), a ne samo SDK opise iz manifesta. HMI i istorija vezuju se za `Id`, pa ga klijent posle registracije ne bi morao posebno da traži. Za to `SimulatorTagRegistrar.RegisterAsync` treba da vrati upisane definicije.
 
 **SC-05**
 1. Ekran upućuje na tag kao `References ("tag", tagId)` i mapira ga preko `idMap.Map("tag", stariId)`.
@@ -234,17 +273,26 @@ dotnet test tests/ScadaLattice.TagTests
   - kopiranje;
   - pun tok kroz SC-01 handlere (izvoz, uvoz, ponovljen uvoz, kopiranje, neuspelo kopiranje i uvoz);
   - usklađenost šeme i primera iz `contracts/project-export/sections/` sa kodom.
+- `Simulators/`: povezivanje sa SC-02:
+  - preslikavanje pravog `TankModelFactory` manifesta;
+  - svako pravilo odbijanja, sa tačnim `tags[i].polje`;
+  - tačne `integer` granice u celom opsegu `long`;
+  - jedan poziv `AddAsync`, provera pre registra;
+  - pun tok kroz `RegisterInstanceHandler`: tagovi posle registracije, dve instance sa istim ključevima, neuspeo upis tagova (nema instance ni nove verzije), neispravan manifest koji pada pre unit of work-a i vraćanje tagova kad upis instance padne;
+  - sklapanje SC-02 handlera iz DI ekstenzija.
 
 ## Za ostale članove SC-04
 
 Svi pišu testove u `tests/ScadaLattice.TagTests`, u svom folderu (`Telemetry/`, `Quality/`, `Storage/`), i koriste `Support/TagExamples`:
 
 - `TagExamples.Level()`, `Flow()` i `PumpEnabled()`: tagovi iz specifikacije. Svi parametri su opcioni (`projectId`, `sourceId`, `sourceKind`, `id`).
+- `TagExamples.ManifestPumpEnabled()` i `PumpEnabledManifestKey`: pumpa sa ključem `pump_enabled`, kako ga deklariše pravi SC-02 tank manifest.
 - `TagExamples.Tank(sourceId, sourceKind)`: sva tri taga za jedan izvor.
 - `TagExamples.ProjectId`, `OtherProjectId`, `InstanceA`, `InstanceB` i `CsvDataset`: fiksni identifikatori.
 - `TagExamples.Reading(tag, value, quality, sequence, simulatedAtSeconds, receivedAt)` i `SpecificationLevelReading(level)`, primer iz 7.1.
 
 **Član 2 (prijem telemetrije)**
+- Jedini stvarni izlaz simulatora za sada je SDK `TagSample(TagId, SimulatorValue)` iz `ISimulatorModel.Step`. Njegov `TagId` je naš `Key`: tag se nalazi sa `ITagLookup.FindAsync(projectId, instanceId, sample.TagId)`.
 - Ključ iz poruke prevodi preko `ITagLookup.FindAsync`. Rezultat `null` znači nepostojeći tag (`TagNotFoundException`).
 - Token tipa i kvaliteta parsira preko `TagTokens.TryParse*`.
 - Vrednost pravi preko `TagValue.Float`, `Integer` ili `Boolean` prema `tag.DataType`. Integer čita kao `long`, ne preko `double`.
@@ -261,18 +309,24 @@ Svi pišu testove u `tests/ScadaLattice.TagTests`, u svom folderu (`Telemetry/`,
 - Za Postgres očitavanja treba dodati `internal static TagReading Restore(...)` u `Domain/Tags`, po uzoru na `ScadaProject.Restore`, jer `Create` traži `TagDefinition`.
 - Za Postgres definicija nasleđuje se `TagRegistryContractTests`.
 
-## Otvorena pitanja
+## Preostali blokatori i otvorena pitanja
 
-**SC-02 (manifest i telemetrija)**
-1. Da li je `instanceId` `Guid`? Model to pretpostavlja; `"tank-01"` bi bio samo naziv za prikaz.
-2. Da li SC-02 pri kreiranju instance poziva `ITagRegistry.AddAsync` i `IProjectLookup.RecordConfigurationChangeAsync` u istom `IUnitOfWork`?
-3. Polja manifesta: `id` postaje `Key`, `type` je `float`, `integer` ili `boolean`. **Da li treba tip `string`?** `access` je `read` ili `readwrite`; treba li tag samo za upis? Uz to `unit`, `min` i `max`.
-4. Telemetrija:
-   - `projectId` kao `Guid`;
+**Odgovoreno spajanjem SC-02 u `main`**
+- `instanceId` i `projectId` su `Guid`; `tank-01` je `Name` instance, jedinstven u projektu.
+- Manifest 1.0 nema tip `string` ni tag samo za upis (`access` je `read` ili `readwrite`).
+- Tagovi se upisuju pri registraciji instance (vidi „Povezivanje sa SC-02”).
+
+**SC-02 (blokira)**
+1. **Sekcija instanci za izvoz i uvoz** ne postoji (kind `"instance"`, vidi „Dogovori za druge timove”).
+2. **Brisanje instance** ne postoji; kad ga bude, poziva `ITagRegistry.RemoveSourceAsync`.
+
+**SC-03 (blokira telemetriju)**
+1. Ne postoji kod koji poziva `ISimulatorModel.Step` i šalje telemetriju, ni poruka iz 7.1, njena šema u `contracts/` ili kanal (HTTP, SignalR, red poruka, događaj u procesu).
+2. Otvoreno je:
    - da li se `sequence` broji po instanci ili po tagu;
    - da li `receivedAt` postavlja platforma (preporuka: da);
-   - da li simulator sme da pošalje `STALE`.
-5. Sekcija instanci i izvoz: vidi „Dogovori za druge timove”.
+   - da li simulator šalje kvalitet i sme li da pošalje `STALE`.
+3. Nema događaja o promeni stanja instance (pauza, stop) koji bi članu 3 trebao za `STALE`.
 
 **SC-05 (vezivanje ekrana)**
 1. Vezivanje za `TagId` (`Guid`) preživljava uvoz kroz `IIdMap`. Par `instanceId`+`tagId` iz `screen-01.json` editor prevodi preko `FindAsync`.
@@ -281,8 +335,9 @@ Svi pišu testove u `tests/ScadaLattice.TagTests`, u svom folderu (`Telemetry/`,
 
 **SC-01 (greške i prenos)**
 1. `ApiExceptionMapper` ne poznaje `TagException` i vraća 500. Predlog mapiranja je u tabeli izuzetaka.
-2. `ApiStatusCodePages` radi samo za `/api/v1/projects`.
-3. Kind-ovi `"tag"`, `"instance"` i `"dataset"` su dogovoreni (vidi „Kind-ovi za `IIdMap`”). Ostali, npr. `"screen"`, dodaju se na isti spisak.
+2. **`TAG_DEFINITION_INVALID` iz registracije instance** (neispravan SC-02 manifest) treba mapirati u odgovarajući status. Predlog: **422**, jer greška nije u zahtevu korisnika, nego u definiciji simulatora. Isti kod iz drugih tokova (npr. unos definicije taga) ostaje 400.
+3. `ApiStatusCodePages` radi samo za `/api/v1/projects`.
+4. Kind-ovi `"tag"`, `"instance"` i `"dataset"` su dogovoreni (vidi „Kind-ovi za `IIdMap`”). Ostali, npr. `"screen"`, dodaju se na isti spisak.
 
 **SC-11 (CSV reprodukcija)**
 1. Da li CSV skup ima sopstvene tagove (`SourceKind.Csv`), kako ovaj model pretpostavlja, ili upisuje u tagove postojeće instance?

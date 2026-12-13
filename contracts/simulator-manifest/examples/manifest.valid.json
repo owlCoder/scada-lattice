@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0",
+  "definitionId": "tank-model",
+  "name": "Rezervoar sa pumpom",
+  "parameters": { "capacityM3": 10, "initialM3": 4 },
+  "tags": [
+    { "id": "level", "type": "float", "unit": "%", "access": "read", "min": 0, "max": 100 },
+    { "id": "pump_enabled", "type": "boolean", "access": "readwrite" }
+  ],
+  "commands": [
+    { "id": "set_pump", "args": { "enabled": "boolean" } }
+  ]
+}

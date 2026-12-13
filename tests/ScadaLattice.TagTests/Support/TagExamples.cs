@@ -12,6 +12,9 @@ internal static class TagExamples
     public const string FlowKey = "flow";
     public const string PumpEnabledKey = "pump.enabled";
 
+    /// <summary>Key of the pump tag as the SC-02 tank manifest declares it.</summary>
+    public const string PumpEnabledManifestKey = "pump_enabled";
+
     public static readonly Guid ProjectId = Guid.Parse("6f1c2b7e-0000-4000-8000-000000000001");
     public static readonly Guid OtherProjectId = Guid.Parse("6f1c2b7e-0000-4000-8000-000000000002");
 
@@ -74,6 +77,23 @@ internal static class TagExamples
             sourceKind,
             sourceId ?? DefaultSource(sourceKind),
             PumpEnabledKey,
+            TagDataType.Boolean,
+            TagAccess.ReadWrite);
+
+    /// <summary>
+    /// Pump state with the key of the SC-02 tank manifest (<c>pump_enabled</c>): boolean, read-write, no unit or range.
+    /// </summary>
+    public static TagDefinition ManifestPumpEnabled(
+        Guid? projectId = null,
+        Guid? sourceId = null,
+        TagSourceKind sourceKind = TagSourceKind.Simulator,
+        Guid? id = null) =>
+        TagDefinition.Create(
+            id ?? Guid.NewGuid(),
+            projectId ?? ProjectId,
+            sourceKind,
+            sourceId ?? DefaultSource(sourceKind),
+            PumpEnabledManifestKey,
             TagDataType.Boolean,
             TagAccess.ReadWrite);
 

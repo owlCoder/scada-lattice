@@ -1,0 +1,1 @@
+export type UserRole = "Viewer" | "Operator" | "Engineer" | "Administrator";
