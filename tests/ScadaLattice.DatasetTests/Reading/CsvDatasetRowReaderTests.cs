@@ -112,11 +112,78 @@ public sealed class CsvDatasetRowReaderTests
         Assert.True(stream.CanRead);
     }
 
-    private DatasetReadResult ReadFile(string fileName)
+    // The two ways of reading a file must agree: the import takes every row at once, a replay streams them, and a
+    // row is accepted or refused by the same rules either way.
+    [Theory]
+    [InlineData("valid.csv", "timestamp")]
+    [InlineData("invalid-timestamp.csv", "timestamp")]
+    [InlineData("out-of-order.csv", "timestamp")]
+    [InlineData("column-count.csv", "timestamp")]
+    [InlineData("missing-value.csv", "timestamp")]
+    [InlineData("gap.csv", "timestamp")]
+    [InlineData("hai-segment.csv", "time")]
+    public void StreamedRows_AreTheRowsReadAtOnce(string fileName, string timestampColumn)
+    {
+        var expected = ReadFile(fileName, timestampColumn).Rows;
+        var streamed = StreamFile(fileName, timestampColumn);
+
+        Assert.Equal(expected.Select(row => row.RowNumber), streamed.Select(row => row.RowNumber));
+        Assert.Equal(expected.Select(row => row.Timestamp), streamed.Select(row => row.Timestamp));
+        Assert.Equal(
+            expected.Select(row => string.Join('|', row.Cells.OrderBy(cell => cell.Key, StringComparer.Ordinal))),
+            streamed.Select(row => string.Join('|', row.Cells.OrderBy(cell => cell.Key, StringComparer.Ordinal))));
+    }
+
+    // Streaming has to mean streaming, otherwise it buys nothing: a caller that stops after two rows must not pay
+    // for the rest of the file. The real HAI files are hundreds of thousands of rows long.
+    [Fact]
+    public void StreamedRows_LeaveTheRestOfTheFileUnread_WhenTheCallerStopsEarly()
+    {
+        var content = new StringBuilder("timestamp,level\n");
+        for (var row = 0; row < 5000; row++)
+        {
+            content.Append("2026-01-01T10:00:00Z,").Append(row).Append('\n');
+        }
+
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content.ToString()));
+
+        var first = _reader.ReadRows(stream, "timestamp").Take(2).ToList();
+
+        Assert.Equal(2, first.Count);
+        Assert.True(stream.Position < stream.Length, $"read {stream.Position} of {stream.Length} bytes");
+    }
+
+    [Fact]
+    public void StreamedRows_FailWithFormatError_WhenTheFileIsNotADataset()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("time,level\n2026-01-01T10:00:00Z,50.0\n"));
+
+        Assert.Throws<DatasetFormatException>(() => _reader.ReadRows(stream, "timestamp").ToList());
+    }
+
+    [Fact]
+    public void StreamedRows_LeaveTheSourceStreamOpen()
+    {
+        using var stream = File.OpenRead(TestFile("valid.csv"));
+
+        _reader.ReadRows(stream, "timestamp").ToList();
+
+        Assert.True(stream.CanRead);
+    }
+
+    private IReadOnlyList<DatasetRow> StreamFile(string fileName, string timestampColumn)
     {
         using var stream = File.OpenRead(TestFile(fileName));
-        return _reader.Read(stream, "timestamp");
+        return _reader.ReadRows(stream, timestampColumn).ToList();
     }
+
+    private DatasetReadResult ReadFile(string fileName, string timestampColumn)
+    {
+        using var stream = File.OpenRead(TestFile(fileName));
+        return _reader.Read(stream, timestampColumn);
+    }
+
+    private DatasetReadResult ReadFile(string fileName) => ReadFile(fileName, "timestamp");
 
     private static string TestFile(string fileName) =>
         Path.Combine(AppContext.BaseDirectory, "TestData", fileName);
