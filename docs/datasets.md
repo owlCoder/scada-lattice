@@ -1,15 +1,15 @@
-# Uvoz CSV skupa podataka
+# Uvoz i reprodukcija CSV skupa podataka
 
-Deo SC-11. Pokriva uvoz CSV fajla kao skupa podataka (dataset) projekta: čitanje i proveru redova, mapiranje kolona na tagove, registraciju tagova, čuvanje fajla i podataka o skupu, i izveštaj o uvozu.
-
-Reprodukcija skupa (stanja, brzina, segment, STALE) nije opisana ovde; ona čita skup koji je uvoz sačuvao.
+Deo SC-11. Pokriva uvoz CSV fajla kao skupa podataka (dataset) projekta: čitanje i proveru redova, mapiranje kolona na tagove, registraciju tagova, čuvanje fajla i podataka o skupu, i izveštaj o uvozu. Pokriva i reprodukciju sačuvanog skupa kao očitavanja tagova (stanja, brzina, segment, STALE) i testove prihvatanja koji povezuju oba dela.
 
 ## Gde je kod
 
 | Šta | Mesto |
 | --- | --- |
 | model (`Dataset`, `DatasetRow`, `ColumnMapping`, `RowIssue`), pravila vremena, mapiranje, pretvaranje vrednosti, izuzeci, port repozitorijuma | `backend/ScadaLattice.Domain/Datasets/` |
+| reprodukcija: stanja i prelazi (`ReplayState`, `ReplayCommand`, `ReplayTransitions`), vreme (`ReplayClock`), `ReplaySegment`, `ReplaySpeed` | `backend/ScadaLattice.Domain/Datasets/` |
 | uvoz (`ImportDatasetHandler`), portovi za čitanje i čuvanje fajla, registracija tagova (`DatasetTagRegistrar`) | `backend/ScadaLattice.Application/Datasets/` |
+| reprodukcija (`DatasetReplay`) i port prijemnika očitavanja (`IDatasetReadingSink`) | `backend/ScadaLattice.Application/Datasets/` |
 | čitač CSV-a, čuvanje fajla na disku, memorijski repozitorijum, registracija servisa | `backend/ScadaLattice.Infrastructure/Datasets/` |
 | JSON šema mapiranja i primer | `contracts/dataset-mapping/` |
 | testovi i test fajlovi | `tests/ScadaLattice.DatasetTests/` |
@@ -79,7 +79,7 @@ Pretvaranje teksta iz ćelije u vrednost taga (`ValueConversion`):
 
 - Heš se računa dok se fajl upisuje, pa se fajl ne čita dva puta.
 - Na stalno mesto fajl prelazi tek na kraju uspešnog uvoza. Tada dobija atribut samo za čitanje i nikad se ne prepisuje (`DATASET_ALREADY_EXISTS`).
-- Sačuvan fajl se otvara samo sa `FileAccess.Read`, pa reprodukcija ne može da ga promeni. `ComputeSha256` ponovo računa heš; isti je pre i posle reprodukcije.
+- Sačuvan fajl se otvara samo sa `FileAccess.Read`, pa reprodukcija ne može da ga promeni. `ComputeSha256` ponovo računa heš; isti je pre i posle reprodukcije (test prihvatanja `TheStoredFile_HasTheSameHashBeforeAndAfterAReplay`).
 - `Dataset` ne čuva putanju; fajl se otvara po ID-ju skupa. Redovi se ne čuvaju u repozitorijumu, nego se za reprodukciju ponovo čitaju iz fajla.
 
 **Poznato ograničenje:** premeštanje fajla je jedini upis koji jedinica rada ne može da vrati, pa je poslednje. U memoriji to je dovoljno. Kada dođe jedinica rada nad PostgreSQL-om, ostaje mali rizik da je fajl premešten, a da baza ne potvrdi transakciju; tada bi na disku ostao fajl bez skupa.
@@ -120,6 +120,82 @@ services
 
 `AddInMemoryDatasetRepository` registruje memorijski repozitorijum; njegov store učestvuje u jedinici rada kao i store tagova. `AddDatasetImport` registruje čitač, čuvanje fajla u folderu `storageRoot`, `DatasetTagRegistrar` i `ImportDatasetHandler`. Host registruje i `TimeProvider`.
 
+## Reprodukcija
+
+`DatasetReplay` pušta redove jednog segmenta uvezenog skupa kao očitavanja tagova (`TagReading`) i šalje ih u `IDatasetReadingSink`. Izvorni fajl se samo čita.
+
+### Otvaranje
+
+`DatasetReplay.OpenAsync(dataset, segment, speed, files, reader, tags, sink, timeProvider, staleAfter)` jednom pročita mapiranje i tagove skupa, pa tick posle toga samo objavljuje očitavanja.
+
+- Ako sačuvano mapiranje više ne odgovara kolonama skupa, baca se `DatasetMappingException` (`DATASET_MAPPING_INVALID`).
+- Ako mapirana kolona nema svoj tag, baca se `InvalidOperationException`.
+- `staleAfter` je rok svežine. Nije obavezan, ali ako je zadat mora biti veći od nule.
+
+### Stanja
+
+| Komanda | Iz stanja | U stanje |
+| --- | --- | --- |
+| `Start` | `Ready` | `Running` |
+| `Pause` | `Running` | `Paused` |
+| `Resume` | `Paused` | `Running` |
+| `Stop` | `Ready`, `Running`, `Paused` | `Stopped` |
+| `Reset` | `Running`, `Paused`, `Stopped`, `Finished` | `Ready` |
+| `Finish` (zadaje je sama reprodukcija kad nestane redova) | `Running` | `Finished` |
+
+Svaki drugi prelaz baca `ReplayStateTransitionException` (`REPLAY_STATE_INVALID`), a stanje ostaje isto. `ReplayTransitions.Allows` unapred kaže da li je komanda dozvoljena, pa ekran može da onemogući dugme. `Stopped` (zaustavio korisnik) i `Finished` (redovi su se potrošili) se namerno razlikuju. Završena reprodukcija se ne pokreće sama ponovo, nego tek posle `Reset`.
+
+- **Start** čita fajl i tek onda menja stanje. Ako fajl ne može da se pročita, reprodukcija ostaje u `Ready`, a greška ide pozivaocu.
+- **Pause** čuva poziciju. **Resume** pomera početak tako da dostignuto vreme skupa ostane dostignuto, pa pauza ne gubi i ne preskače redove.
+- **Reset** vraća na početak segmenta. Sledeći `Start` ponovo čita fajl.
+- **Stop** završava reprodukciju. Ono što je objavljeno ostaje objavljeno.
+
+### Vreme, brzina i segment
+
+Reprodukcija nema svoju nit i nikad ne čeka. Pozivalac zove `Tick()`, a sat (`TimeProvider`) određuje koji su redovi došli na red. Tick objavi sve takve redove i vrati njihov broj. Ako reprodukcija nije u `Running`, tick ne radi ništa i vraća 0.
+
+Vreme skupa se računa po formuli `t = t0 + s · (τ − τ0)` (`ReplayClock`):
+
+- `t0` je početak segmenta;
+- `τ0` je trenutak pokretanja;
+- `s` je faktor brzine.
+
+Računa se u celim tick-ovima, bez `double`, da bi dve reprodukcije dale ista očitavanja do tick-a. `DueAt` zaokružuje naviše, pa nijedan red ne izlazi ranije.
+
+- `ReplaySpeed` dozvoljava samo faktore 1, 10 i 60 (`Real`, `TenTimes`, `SixtyTimes`).
+- `ReplaySegment` ima obe granice uključene, obe u UTC-u (`+00:00`). `ReplaySegment.WholeOf(dataset)` je ceo skup, od prvog do poslednjeg reda.
+
+### Očitavanja
+
+Za svaki red koji je došao na red, svaka kolona sa vrednošću daje jedno očitavanje:
+
+| Polje | Vrednost |
+| --- | --- |
+| `Sequence` | broj reda u fajlu |
+| `SimulatedAt` | vreme reda minus početak segmenta |
+| `ReceivedAt` | stvarno UTC vreme slanja |
+| `Value`, `Quality` | rezultat `ValueConversion`. Ćelija koja ne može da se upotrebi objavljuje se kao `BAD`, ne odbacuje se. |
+
+Kolona sa oznakom napada se nikad ne objavljuje. Red koji čitač odbacuje (loše vreme, van redosleda, pogrešan broj vrednosti) preskače se već pri čitanju, pa ga reprodukcija nikad ne vidi.
+
+### STALE
+
+Kad je zadat `staleAfter`, a nijedan red ne donese novu vrednost taga duže od tog roka, poslednja vrednost se šalje **jednom** sa kvalitetom `Stale`.
+
+- To očitavanje nosi vrednost i `Sequence` tog poslednjeg reda.
+- Njegov `SimulatedAt` je trenutak kad je vrednost zastarela, meren od početka segmenta: vreme poslednjeg reda plus rok, minus početak segmenta.
+- Poređenje je strogo: vrednost stara tačno koliko je rok još je sveža.
+- STALE očitavanja izlaze pre reda koji prekida prazninu, pa redosled ne zavisi od toga koliko su tick-ovi retki (`TheGap_IsReportedWhateverThePaceOfTheTicks`).
+- Tag čija je poslednja vrednost bila `BAD` nema šta da ponovi, pa ne šalje STALE.
+- Praznina na kraju segmenta se ne prijavljuje: reprodukcija se završava na poslednjem redu.
+
+### Čitanje fajla i niti
+
+- `IDatasetRowReader.ReadRows` čita redove jedan po jedan. Reprodukcija čuva samo redove svog segmenta i prestaje da čita na prvom redu posle kraja segmenta. Uvoz i dalje koristi `Read`, jer mu trebaju svi redovi i problemi. Oba načina prolaze kroz isti `CsvCursor`, pa se red ocenjuje po istim pravilima.
+- `Tick` i komande mogu da stižu iz različitih niti, na primer pozadinski servis i API zahtevi, pa svi uzimaju isti `lock`. `State` i `CursorRow` se čitaju bez njega, kao trenutni snimak.
+
+**Još nije urađeno:** `DatasetReplay` nije registrovan u DI i nema REST endpoint. Jedini prijemnik je test lista (`RecordingReadingSink`). Prijemnik koji prosleđuje očitavanja telemetriji i istoriji dolazi sa SC-04 i SC-07.
+
 ## HAI segment za testove
 
 `tests/ScadaLattice.DatasetTests/TestData/hai-segment.csv` je isečak javnog skupa HAI (HIL-based Augmented ICS Security Dataset), [github.com/icsdataset/hai](https://github.com/icsdataset/hai), licenca [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
@@ -154,3 +230,15 @@ dotnet test tests/ScadaLattice.DatasetTests
 ```
 
 Ceo `.sln` traži PostgreSQL zbog `ScadaLattice.ProjectTests`; testovi skupova podataka ga ne traže.
+
+### Testovi prihvatanja
+
+`tests/ScadaLattice.DatasetTests/Acceptance/DatasetAcceptanceTests.cs` prolazi kroz pravi uvoz i pravu reprodukciju sačuvanog fajla. Sat pomera test (`MovableTimeProvider`), a očitavanja hvata `RecordingReadingSink`.
+
+| Kriterijum | Test |
+| --- | --- |
+| AT-SC-09: greška reda je navedena | `ImportDatasetHandlerTests.InvalidTimestamp_IsReported_AndTheRowIsNotImported`: izveštaj navodi red 3 kao `InvalidTimestamp` |
+| AT-SC-09: nevažeći podatak ne prepisuje tag | `AT_SC_09_ARowWithABadTimestamp_NeverOverwritesTheTagValue`: tag ide pravo sa vrednosti reda 2 na vrednost reda 4 |
+| fajl je isti pre i posle reprodukcije | `TheStoredFile_HasTheSameHashBeforeAndAfterAReplay` |
+| ceo tok, od CSV fajla do očitavanja u prijemniku, na HAI segmentu | `HaiSegment_GoesFromTheCsvFileToTagReadingsInTheSink`: 300 redova × 4 taga, sve `GOOD`, kolona `attack` ne postaje tag |
+| dve reprodukcije istog segmenta daju ista očitavanja (NF-SC-04) | `DatasetReplayTests.TwoReplaysOfOneSegment_PublishTheSameReadings` |
