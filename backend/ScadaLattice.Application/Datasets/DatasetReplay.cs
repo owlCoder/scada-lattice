@@ -14,6 +14,13 @@ namespace ScadaLattice.Application.Datasets;
 /// due. A background service can tick it in a loop and a test can tick it with a clock it moves by hand; both see
 /// the same readings, which is what makes two runs of one segment comparable.
 /// <para>
+/// The tick and the commands need not come from the same thread - a background service ticks in a loop while
+/// Pause, Resume, Stop and Reset arrive on API requests - so every one of them takes the same lock. A tick that
+/// is under way publishes its rows to the end before a command is let in, and a command finishes before the next
+/// tick begins. <see cref="State"/> and <see cref="CursorRow"/> are read without the lock: each is the snapshot of
+/// the moment it was asked for, which is all a caller can be told about a replay that is running.
+/// </para>
+/// <para>
 /// The source file is only read. Nothing here writes to it, so a dataset can be replayed and stopped without the
 /// file changing, as SC-11 requires.
 /// </para>
@@ -30,6 +37,10 @@ public sealed class DatasetReplay
 
     private readonly TimeSpan? _staleAfter;
     private readonly Dictionary<Guid, TagTrail> _trails = new();
+
+    // What keeps a command and a tick out of each other's way: a reset that cleared the trails while a tick was
+    // walking them would throw, and the cursor and the next row would stop agreeing. See the remarks above.
+    private readonly object _gate = new();
 
     private IReadOnlyList<DatasetRow> _rows = Array.Empty<DatasetRow>();
     private int _nextRow;
@@ -126,27 +137,40 @@ public sealed class DatasetReplay
     /// Starts the replay at the current moment. The file is read here, so a replay started again after a reset
     /// reads its rows afresh rather than trusting what it held.
     /// </summary>
+    /// <remarks>
+    /// The state changes last, once the rows are in hand. A file that cannot be read - gone, locked, no longer a
+    /// dataset - leaves the replay as it was, in <see cref="ReplayState.Ready"/>, and the error reaches the caller:
+    /// a replay that went Running on an unread file would report the segment as played out on its first tick.
+    /// </remarks>
     public void Start()
     {
-        State = ReplayTransitions.Next(State, ReplayCommand.Start);
+        lock (_gate)
+        {
+            var next = ReplayTransitions.Next(State, ReplayCommand.Start);
+            var rows = ReadSegmentRows();
 
-        _rows = ReadSegmentRows();
-        _nextRow = 0;
-        CursorRow = 0;
-        _trails.Clear();
-        _startedAt = _timeProvider.GetUtcNow();
-        _reachedDatasetTime = Segment.From;
+            _rows = rows;
+            _nextRow = 0;
+            CursorRow = 0;
+            _trails.Clear();
+            _startedAt = _timeProvider.GetUtcNow();
+            _reachedDatasetTime = Segment.From;
+            State = next;
+        }
     }
 
     /// <summary>Stops where it is. The position is kept, so a resume carries on with the next row.</summary>
     public void Pause()
     {
-        // Where the replay got to is read while it is still running, and only then does the state change: read
-        // afterwards, a paused replay would report the position it had at the previous tick and lose a row.
-        var reached = DatasetTimeNow();
+        lock (_gate)
+        {
+            // Where the replay got to is read while it is still running, and only then does the state change: read
+            // afterwards, a paused replay would report the position it had at the previous tick and lose a row.
+            var reached = DatasetTimeNow();
 
-        State = ReplayTransitions.Next(State, ReplayCommand.Pause);
-        _reachedDatasetTime = reached;
+            State = ReplayTransitions.Next(State, ReplayCommand.Pause);
+            _reachedDatasetTime = reached;
+        }
     }
 
     /// <summary>
@@ -155,28 +179,37 @@ public sealed class DatasetReplay
     /// </summary>
     public void Resume()
     {
-        State = ReplayTransitions.Next(State, ReplayCommand.Resume);
+        lock (_gate)
+        {
+            State = ReplayTransitions.Next(State, ReplayCommand.Resume);
 
-        long playedTicks = (_reachedDatasetTime - Segment.From).Ticks / Speed.Factor;
-        _startedAt = _timeProvider.GetUtcNow().AddTicks(-playedTicks);
+            long playedTicks = (_reachedDatasetTime - Segment.From).Ticks / Speed.Factor;
+            _startedAt = _timeProvider.GetUtcNow().AddTicks(-playedTicks);
+        }
     }
 
     /// <summary>Ends the replay. What was published stays published; history is the record of what happened.</summary>
     public void Stop()
     {
-        State = ReplayTransitions.Next(State, ReplayCommand.Stop);
+        lock (_gate)
+        {
+            State = ReplayTransitions.Next(State, ReplayCommand.Stop);
+        }
     }
 
     /// <summary>Returns the replay to the beginning of its segment, ready to be started again.</summary>
     public void Reset()
     {
-        State = ReplayTransitions.Next(State, ReplayCommand.Reset);
+        lock (_gate)
+        {
+            State = ReplayTransitions.Next(State, ReplayCommand.Reset);
 
-        _rows = Array.Empty<DatasetRow>();
-        _nextRow = 0;
-        CursorRow = 0;
-        _trails.Clear();
-        _reachedDatasetTime = Segment.From;
+            _rows = Array.Empty<DatasetRow>();
+            _nextRow = 0;
+            CursorRow = 0;
+            _trails.Clear();
+            _reachedDatasetTime = Segment.From;
+        }
     }
 
     /// <summary>
@@ -185,36 +218,39 @@ public sealed class DatasetReplay
     /// </summary>
     public int Tick()
     {
-        if (State != ReplayState.Running)
+        lock (_gate)
         {
-            return 0;
+            if (State != ReplayState.Running)
+            {
+                return 0;
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            var datasetTime = ReplayClock.DatasetTimeAt(Segment, Speed, _startedAt, now);
+            int published = 0;
+
+            while (_nextRow < _rows.Count && _rows[_nextRow].Timestamp <= datasetTime)
+            {
+                Publish(_rows[_nextRow], now);
+                CursorRow = _rows[_nextRow].RowNumber;
+                _nextRow++;
+                published++;
+            }
+
+            foreach (var trail in _trails.Values)
+            {
+                PublishStaleIfDue(trail.Tag, datasetTime, now);
+            }
+
+            _reachedDatasetTime = datasetTime;
+
+            if (_nextRow >= _rows.Count)
+            {
+                State = ReplayTransitions.Next(State, ReplayCommand.Finish);
+            }
+
+            return published;
         }
-
-        var now = _timeProvider.GetUtcNow();
-        var datasetTime = ReplayClock.DatasetTimeAt(Segment, Speed, _startedAt, now);
-        int published = 0;
-
-        while (_nextRow < _rows.Count && _rows[_nextRow].Timestamp <= datasetTime)
-        {
-            Publish(_rows[_nextRow], now);
-            CursorRow = _rows[_nextRow].RowNumber;
-            _nextRow++;
-            published++;
-        }
-
-        foreach (var trail in _trails.Values)
-        {
-            PublishStaleIfDue(trail.Tag, datasetTime, now);
-        }
-
-        _reachedDatasetTime = datasetTime;
-
-        if (_nextRow >= _rows.Count)
-        {
-            State = ReplayTransitions.Next(State, ReplayCommand.Finish);
-        }
-
-        return published;
     }
 
     /// <summary>The dataset time the replay has reached; the start of the segment before it is started.</summary>
@@ -264,15 +300,34 @@ public sealed class DatasetReplay
     /// The rows of the segment, in the order the file holds them. A row whose timestamp could not be read is no row
     /// at all; the import reported it, and a replay never sees it.
     /// </summary>
+    /// <remarks>
+    /// The rows are streamed and only those of the segment are kept, so a replay of one minute of a long file
+    /// costs one minute of rows and not the whole file. The reader refuses a row that is earlier than the one
+    /// before it, so the timestamps never fall: the pass can stop at the first row past the end of the segment
+    /// rather than read what no segment of this replay will ever ask for.
+    /// </remarks>
     private IReadOnlyList<DatasetRow> ReadSegmentRows()
     {
         using var content = _files.OpenRead(_dataset.Id);
-        var read = _reader.Read(content, _dataset.TimestampColumn);
 
-        return read.Rows
-            .Where(row => Segment.Contains(row.Timestamp))
-            .ToList();
+        var rows = new List<DatasetRow>();
+
+        foreach (var row in _reader.ReadRows(content, _dataset.TimestampColumn))
+        {
+            if (row.Timestamp > Segment.To)
+            {
+                break;
+            }
+
+            if (Segment.Contains(row.Timestamp))
+            {
+                rows.Add(row);
+            }
+        }
+
+        return rows;
     }
+
     /// <summary>
     /// Sends the last value of a tag once as <see cref="TagQuality.Stale"/> when no row has brought a new one for
     /// longer than the freshness limit. The reading carries the value and the sequence of that last row, and the

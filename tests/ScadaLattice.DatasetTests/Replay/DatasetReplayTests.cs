@@ -250,6 +250,26 @@ public sealed class DatasetReplayTests : IDisposable
         Assert.Empty(_sink.Readings);
     }
 
+    // A file that cannot be read is not a segment without rows. The replay has to stay where it was, so that the
+    // error is reported as an error and the start can be tried again; a replay that went Running on rows it never
+    // read would report the file as played out on its first tick.
+    [Fact]
+    public async Task WhenTheFileCannotBeRead_TheReplayStaysReady()
+    {
+        var datasetId = await Import("valid.csv");
+        var replay = await _bench.OpenAsync(datasetId, files: new UnreadableDatasetFileStore(_bench.Files));
+
+        Assert.Throws<IOException>(replay.Start);
+        Assert.Equal(ReplayState.Ready, replay.State);
+        Assert.Equal(0, replay.CursorRow);
+
+        _clock.AdvanceSeconds(600);
+
+        Assert.Equal(0, replay.Tick());
+        Assert.Equal(ReplayState.Ready, replay.State);
+        Assert.Empty(_sink.Readings);
+    }
+
     private Task<DatasetReplay> Replay(
         ReplaySegment? segment = null,
         ReplaySpeed? speed = null,

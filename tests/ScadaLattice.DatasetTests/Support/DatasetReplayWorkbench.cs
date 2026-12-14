@@ -47,6 +47,9 @@ internal sealed class DatasetReplayWorkbench : IDisposable
 
     public InMemoryTagRegistry Tags { get; }
 
+    /// <summary>The store the dataset file was imported into, for a test that wants to replay through its own.</summary>
+    public IDatasetFileStore Files => _files;
+
     public MovableTimeProvider Clock { get; } = new(StartedAt);
 
     public RecordingReadingSink Sink { get; } = new();
@@ -87,7 +90,8 @@ internal sealed class DatasetReplayWorkbench : IDisposable
         ReplaySegment? segment = null,
         ReplaySpeed? speed = null,
         TimeSpan? staleAfter = null,
-        RecordingReadingSink? sink = null)
+        RecordingReadingSink? sink = null,
+        IDatasetFileStore? files = null)
     {
         var dataset = await _datasets.GetAsync(datasetId);
         if (dataset is null)
@@ -99,7 +103,7 @@ internal sealed class DatasetReplayWorkbench : IDisposable
             dataset,
             segment ?? ReplaySegment.WholeOf(dataset),
             speed ?? ReplaySpeed.Real,
-            _files,
+            files ?? _files,
             new CsvDatasetRowReader(),
             Tags,
             sink ?? Sink,
