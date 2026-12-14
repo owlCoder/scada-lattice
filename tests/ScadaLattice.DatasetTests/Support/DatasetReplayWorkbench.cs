@@ -55,7 +55,7 @@ internal sealed class DatasetReplayWorkbench : IDisposable
     public RecordingReadingSink Sink { get; } = new();
 
     /// <summary>Imports one of the files from <c>TestData</c> and returns the identifier of the dataset.</summary>
-    public async Task<Guid> ImportAsync(string fileName = "valid.csv")
+    public async Task<Guid> ImportAsync(string fileName = "valid.csv", IReadOnlyList<ColumnMapping>? mappings = null)
     {
         var handler = new ImportDatasetHandler(
             _files,
@@ -70,7 +70,7 @@ internal sealed class DatasetReplayWorkbench : IDisposable
             ProjectId,
             fileName,
             new MemoryStream(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", fileName))),
-            new[]
+            mappings ?? new[]
             {
                 Columns.Timestamp("timestamp"),
                 Columns.Float("level", "tank.level"),
@@ -122,6 +122,9 @@ internal sealed class DatasetReplayWorkbench : IDisposable
 
         return await OpenAsync(datasetId, segment, speed, staleAfter);
     }
+
+    /// <summary>Reads the stored file of a dataset again and returns its SHA-256.</summary>
+    public string StoredSha256(Guid datasetId) => _files.ComputeSha256(datasetId);
 
     public async Task<IReadOnlyList<Guid>> TagIdsAsync()
     {
