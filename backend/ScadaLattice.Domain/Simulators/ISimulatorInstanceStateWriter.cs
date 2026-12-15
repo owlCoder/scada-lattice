@@ -1,7 +1,7 @@
 ﻿namespace ScadaLattice.Domain.Simulators;
 
 /// <summary>
-/// Port for storing the next snapshot of an already registered simulator instance (SC-03): a lifecycle change,
+/// Port for storing the next snapshot of an already registered simulator instance: a lifecycle change,
 /// a simulation step or an applied command. It is kept apart from <see cref="ISimulatorInstanceRepository"/>,
 /// so adding it does not break the existing implementations and test doubles of that repository.
 /// </summary>

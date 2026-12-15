@@ -4,7 +4,7 @@ using ScadaLattice.Infrastructure.SimulatorRegistry;
 namespace ScadaLattice.LifecycleTests.Repository;
 
 /// <summary>
-/// Conditional state update of the in-memory instance store (SC-03): a snapshot is stored only when the stored
+/// Conditional state update of the in-memory instance store: a snapshot is stored only when the stored
 /// state version is the expected one, so concurrent writers cannot overwrite each other.
 /// </summary>
 public sealed class InMemoryInstanceStateWriterTests
