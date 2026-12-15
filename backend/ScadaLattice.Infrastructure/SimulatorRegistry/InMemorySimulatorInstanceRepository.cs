@@ -6,7 +6,7 @@ namespace ScadaLattice.Infrastructure.SimulatorRegistry;
 /// Process-local store of simulator instances for Development and tests. Instances are immutable,
 /// so the stored objects can be returned as they are.
 /// </summary>
-public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepository
+public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepository, ISimulatorInstanceStateWriter
 {
     private readonly object _gate = new();
     private readonly Dictionary<Guid, SimulatorInstance> _instances = new();
@@ -68,6 +68,41 @@ public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepo
             return Task.FromResult(NameTaken(projectId, name));
         }
     }
+
+    public Task<bool> TryUpdateAsync(
+        SimulatorInstance instance,
+        int expectedStateVersion,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            if (!_instances.TryGetValue(instance.Id, out var stored)
+                || stored.ProjectId != instance.ProjectId
+                || stored.StateVersion != expectedStateVersion)
+            {
+                return Task.FromResult(false);
+            }
+
+            if (!HasSameRegistration(stored, instance))
+            {
+                throw new InvalidOperationException(
+                    "A state update may change only the lifecycle state, the state version and the simulation time.");
+            }
+
+            _instances[instance.Id] = instance;
+            return Task.FromResult(true);
+        }
+    }
+
+    private static bool HasSameRegistration(SimulatorInstance stored, SimulatorInstance next) =>
+        string.Equals(stored.DefinitionId, next.DefinitionId, StringComparison.Ordinal)
+        && string.Equals(stored.Name, next.Name, StringComparison.Ordinal)
+        && stored.Parameters.Count == next.Parameters.Count
+        && stored.Parameters.All(pair =>
+            next.Parameters.TryGetValue(pair.Key, out var value) && value.Equals(pair.Value));
 
     private bool NameTaken(Guid projectId, string name) =>
         _instances.Values.Any(instance =>
