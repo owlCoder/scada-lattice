@@ -13,6 +13,7 @@ using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.Infrastructure.AuditRepository;
 using ScadaLattice.Application.Audit;
+using ScadaLattice.Adapters.Audit;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,6 +36,8 @@ builder.Services.AddScoped<IProjectConfigurationCopyPort, ProjectConfigurationCo
 builder.Services.AddScoped<ExportProjectHandler>();
 builder.Services.AddScoped<ImportProjectHandler>();
 builder.Services.AddScoped<SearchAuditEventsHandler>();
+// SC-09: Audit:Storage (InMemory or Postgres) chooses the audit store, with the same defaults as Projects:Storage.
+builder.Services.AddAuditStorage(builder.Configuration, builder.Environment);
 
 var projectStorage = builder.Configuration["Projects:Storage"]
     ?? (builder.Environment.IsDevelopment() ? "InMemory" : "Postgres");
@@ -69,8 +72,6 @@ else
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
-    builder.Services.AddInMemoryAuditRepository();
-    builder.Services.AddProjectAuditPort();
 }
 
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
