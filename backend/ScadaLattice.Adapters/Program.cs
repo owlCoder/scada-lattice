@@ -13,6 +13,7 @@ using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.Infrastructure.SimulatorRegistry;
 using ScadaLattice.Infrastructure.TagRegistry;
+using ScadaLattice.Infrastructure.AuditRepository;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -73,7 +74,8 @@ else
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
-    builder.Services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();
+    builder.Services.AddInMemoryAuditRepository();
+    builder.Services.AddProjectAuditPort();
 }
 
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
