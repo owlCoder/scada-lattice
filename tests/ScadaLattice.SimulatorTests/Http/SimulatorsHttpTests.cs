@@ -33,7 +33,7 @@ public sealed class SimulatorsHttpTests
     private const string Instances = "/api/v1/simulators/instances";
 
     [Fact]
-    public async Task Definitions_ListTheTankManifest()
+    public async Task Definitions_ListEverySimulator_WithItsManifest()
     {
         await using var host = await TestHost.StartAsync();
 
@@ -41,7 +41,11 @@ public sealed class SimulatorsHttpTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = await ReadAsync(response);
-        var tank = json.RootElement.GetProperty("definitions")[0];
+        var definitions = json.RootElement.GetProperty("definitions");
+        Assert.Equal(
+            new[] { "conveyor-model", "tank-model" },
+            definitions.EnumerateArray().Select(definition => definition.GetProperty("definitionId").GetString()));
+        var tank = definitions[1];
         Assert.Equal("tank-model", tank.GetProperty("definitionId").GetString());
         Assert.Equal("1.0", tank.GetProperty("schemaVersion").GetString());
         Assert.Equal(10, tank.GetProperty("parameters").GetProperty("capacityM3").GetDouble());
