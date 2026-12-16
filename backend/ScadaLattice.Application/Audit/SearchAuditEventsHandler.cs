@@ -50,8 +50,8 @@ public sealed class SearchAuditEventsHandler
 
         query.Validate();
 
-        // TODO (SC-12): the specification does not say which roles may read the audit.
-        // Until that is decided, everyone who can read the project can read its audit events.
+        // Team decision (SC-09): the specification does not limit who may read the audit,
+        // so everyone who can read the project can read its audit events.
         var allowed = await _authorization.IsAllowedAsync(
             userId, ProjectAction.Read, projectId, cancellationToken);
         if (!allowed)

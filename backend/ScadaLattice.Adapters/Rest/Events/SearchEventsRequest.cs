@@ -46,7 +46,7 @@ public sealed class SearchEventsRequest
     [FromQuery(Name = "correlationId")]
     public string? CorrelationId { get; init; }
 
-    /// <summary>Page number, starting at 1. Default 1.</summary>
+    /// <summary>Page number, 1 to 10000. Default 1.</summary>
     [FromQuery(Name = "page")]
     public string? Page { get; init; }
 

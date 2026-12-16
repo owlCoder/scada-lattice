@@ -46,7 +46,13 @@ public sealed class EventsOpenApiOperationFilter : IOperationFilter
                     parameter.Schema = new OpenApiSchema { Type = "string", Format = "date-time" };
                     break;
                 case "page":
-                    parameter.Schema = new OpenApiSchema { Type = "integer", Minimum = 1, Default = new OpenApiInteger(1) };
+                    parameter.Schema = new OpenApiSchema
+                    {
+                        Type = "integer",
+                        Minimum = 1,
+                        Maximum = AuditEventQuery.MaxPage,
+                        Default = new OpenApiInteger(1)
+                    };
                     break;
                 case "pageSize":
                     parameter.Schema = new OpenApiSchema
