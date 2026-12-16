@@ -120,7 +120,11 @@ Identitet korisnika uvek dolazi iz `ICurrentUser`, nikad iz tela zahteva.
 builder.Services.AddInMemoryTagRegistry();       // SC-04: ITagRegistry i SimulatorTagRegistrar
 builder.Services.AddInMemorySimulatorRegistry(); // skladište instanci i katalog
 builder.Services.AddSimulatorApi();              // simulator rezervoara, SimulatorAccess i handleri
+builder.Services.AddInstancesConfigSection();    // sekcija "instances" za izvoz, uvoz i kopiranje projekta
+builder.Services.AddTagsConfigSection();         // SC-04: sekcija "tags", posle sekcije instanci
 ```
+
+Redosled poslednje dve linije je bitan: sekcije se izvršavaju redom kojim su registrovane, pa instance moraju biti uvezene pre tagova koji na njih pokazuju.
 
 Novi simulator se dodaje jednom linijom u `AddSimulatorApi`: `services.AddSingleton<ISimulatorModelFactory, NoviModelFactory>();`.
 
@@ -136,7 +140,7 @@ U razvojnom režimu (`npm run dev`) Vite dodatak `sc02-demo-simulators` odgovara
 2. Skladište instanci i registar tagova postoje samo u memoriji. Uz `Projects:Storage=Postgres` operacije simulatora nisu povezane.
 3. Proverava se samo `ProjectAction.Read`. Posebna dozvola za izmenu konfiguracije projekta očekuje se od SC-12.
 4. Registracija i uklanjanje se ne upisuju u audit i ne podržavaju `Idempotency-Key`.
-5. Instance još nisu deo izvoza, uvoza i kopiranja projekta (sekcija `"instance"` je u izradi).
+5. Izvoz, uvoz i kopiranje projekta prenose definiciju, naziv i parametre instance (sekcija `instances`, verzija 1.0), a njene tagove prenosi sekcija `tags` (SC-04). Stanje izvršavanja se ne prenosi: instanca u novom projektu dobija novi Id i počinje u stanju `READY`.
 6. Postoji jedan simulator (`tank-model`). Manifest se čita iz koda, ne iz `manifest.json`.
 
 ## Testovi
@@ -146,6 +150,7 @@ U razvojnom režimu (`npm run dev`) Vite dodatak `sc02-demo-simulators` odgovara
 | `TankModelTests` | ponašanje modela rezervoara |
 | `Registration/RegisterInstanceHandlerTests` | pravila registracije i „sve ili ništa” |
 | `Removal/RemoveInstanceHandlerTests` | uklanjanje sa tagovima, verzija projekta, vraćanje posle greške |
+| `Transfer/Instances*Tests` | sekcija instanci: oblik podataka, izvoz, uvoz i kopiranje zajedno sa tagovima |
 | `Http/SimulatorsHttpTests` | rute, statusi i omotač greške kroz ceo HTTP sloj |
 | `frontend/src/simulators/*.test.tsx` | forma, prikaz grešaka uz polja, lista i uklanjanje |
 
