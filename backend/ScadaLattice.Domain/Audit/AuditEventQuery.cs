@@ -20,12 +20,20 @@ public sealed record AuditEventQuery(
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
 
+    /// <summary>Keeps (Page - 1) * PageSize inside the int range (10,000 * 200 = 2,000,000).</summary>
+    public const int MaxPage = 10_000;
+
     /// <summary>Throws <see cref="InvalidAuditQueryException"/> when a value cannot be used.</summary>
     public void Validate()
     {
         if (Page < 1)
         {
             throw new InvalidAuditQueryException("Page must be 1 or greater.");
+        }
+
+        if (Page > MaxPage)
+        {
+            throw new InvalidAuditQueryException($"Page must not be greater than {MaxPage}.");
         }
 
         if (PageSize < 1 || PageSize > MaxPageSize)

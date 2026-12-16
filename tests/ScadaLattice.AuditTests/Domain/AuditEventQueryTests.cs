@@ -41,6 +41,8 @@ public sealed class AuditEventQueryTests
         Assert.Throws<InvalidAuditQueryException>(() => new AuditEventQuery(PageSize: 0).Validate());
         Assert.Throws<InvalidAuditQueryException>(
             () => new AuditEventQuery(PageSize: AuditEventQuery.MaxPageSize + 1).Validate());
+        Assert.Throws<InvalidAuditQueryException>(
+            () => new AuditEventQuery(Page: AuditEventQuery.MaxPage + 1).Validate());
     }
 
     [Fact]
