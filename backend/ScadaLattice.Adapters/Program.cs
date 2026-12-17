@@ -52,6 +52,9 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     builder.Services.AddInMemoryTagRegistry();
     builder.Services.AddInMemorySimulatorRegistry();
     builder.Services.AddSimulatorApi();
+    // Project export, import and copy carry instances first and their tags second.
+    builder.Services.AddInstancesConfigSection();
+    builder.Services.AddTagsConfigSection();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
 {

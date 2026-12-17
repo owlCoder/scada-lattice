@@ -1,4 +1,5 @@
 using ScadaLattice.Application.Simulators;
+using ScadaLattice.Simulators.Conveyor;
 using ScadaLattice.Simulators.Sdk;
 using ScadaLattice.Simulators.Tank;
 
@@ -15,6 +16,7 @@ public static class SimulatorApiServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<ISimulatorModelFactory, TankModelFactory>();
+        services.AddSingleton<ISimulatorModelFactory, ConveyorModelFactory>();
         services.AddScoped<SimulatorAccess>();
         services.AddScoped<RegisterInstanceHandler>();
         services.AddScoped<ListInstancesHandler>();
