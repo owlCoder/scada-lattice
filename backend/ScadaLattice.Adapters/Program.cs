@@ -2,6 +2,7 @@ using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
 using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
+using ScadaLattice.Adapters.Rest.Events;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.Projects;
@@ -10,6 +11,9 @@ using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
+using ScadaLattice.Infrastructure.AuditRepository;
+using ScadaLattice.Application.Audit;
+using ScadaLattice.Adapters.Audit;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +35,9 @@ builder.Services.AddScoped<ProjectTransferService>();
 builder.Services.AddScoped<IProjectConfigurationCopyPort, ProjectConfigurationCopyService>();
 builder.Services.AddScoped<ExportProjectHandler>();
 builder.Services.AddScoped<ImportProjectHandler>();
+builder.Services.AddScoped<SearchAuditEventsHandler>();
+// SC-09: Audit:Storage (InMemory or Postgres) chooses the audit store, with the same defaults as Projects:Storage.
+builder.Services.AddAuditStorage(builder.Configuration, builder.Environment);
 
 var projectStorage = builder.Configuration["Projects:Storage"]
     ?? (builder.Environment.IsDevelopment() ? "InMemory" : "Postgres");
@@ -65,7 +72,6 @@ else
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
-    builder.Services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();
 }
 
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
@@ -81,6 +87,7 @@ builder.Services.AddSwaggerGen(options =>
             + "Names are case-sensitive and unique per owner. Owner and actor come from the authenticated context."
     });
     options.OperationFilter<ProjectOpenApiOperationFilter>();
+    options.OperationFilter<EventsOpenApiOperationFilter>();
 });
 
 var app = builder.Build();
