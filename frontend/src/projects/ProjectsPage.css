@@ -34,7 +34,7 @@
 .sc01-projects .status{display:flex;align-items:center;gap:10px;font-size:12px}
 .sc01-projects h2{font-size:17px;margin-top:24px;overflow-wrap:anywhere}
 .sc01-projects article p,.sc01-projects footer{font-size:12px}
-.sc01-projects footer{display:flex;justify-content:space-between;gap:10px;border-top:1px solid #243946;padding-top:16px}
+.sc01-projects footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;border-top:1px solid #243946;padding-top:16px}
 .sc01-projects button,.sc01-projects select{cursor:pointer}
 @media(max-width:900px){.sc01-projects .metrics,.sc01-projects .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.sc01-projects .grid{grid-template-columns:1fr}.sc01-projects .metric{padding:12px;gap:8px}.sc01-projects .metric .icon{display:none}.sc01-projects header{gap:2rem}.sc01-projects .toolbar input{width:100%}}

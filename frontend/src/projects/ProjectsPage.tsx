@@ -3,6 +3,7 @@ import { CreateProjectForm } from './CreateProjectForm'
 import { ProjectDialog } from './ProjectDialog'
 import { ProjectHistory } from './ProjectHistory'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { downloadProject, listProjects, type ProjectSummary } from './api'
 import './ProjectsPage.css'
 
@@ -52,7 +53,11 @@ export default function ProjectsPage() {
       <section className="grid" aria-label="Projects">{visible.map(p => <article key={p.projectId}>
         <div className="card-actions"><div className="status"><span className="icon" aria-hidden="true">∿</span>{p.status}</div><div className="action-group"><button aria-label={'Export ' + p.name} onClick={() => setPanel({ kind: 'export', source: p })}>Export</button><button aria-label={'Copy ' + p.name} onClick={() => setPanel({ kind: 'copy', source: p })}>Copy</button></div></div><h2><button className="project-link" onClick={() => setPanel({ kind: 'details', id: p.projectId })}>{p.name}</button></h2>
         <p>Created <time dateTime={p.createdAt}>{date.format(new Date(p.createdAt))}</time></p>
-        <footer><span>Config v{p.configVersion}</span><span>Updated {date.format(new Date(p.updatedAt))}</span></footer>
+        <footer><span>Config v{p.configVersion}</span><span>Updated {date.format(new Date(p.updatedAt))}</span>
+          <Link className="project-link" to={'/dashboard?' + new URLSearchParams({ commandProject: p.projectId })}>
+            Simulator commands
+          </Link>
+        </footer>
       </article>)}</section>
       {panel && <ProjectDialog title={panel.kind === 'export' ? 'Export ' + panel.source.name : panel.kind === 'import' ? 'Import project' : panel.kind === 'create' ? 'New project' : panel.kind === 'copy' ? 'Copy ' + panel.source.name : 'Project details'} onClose={() => setPanel(undefined)}>
         {panel.kind === 'export' ? <ExportOptions id={panel.source.projectId} /> : panel.kind === 'import' ? <ImportProjectForm onRefresh={() => retry(n => n + 1)} onImported={result => {

@@ -3,6 +3,7 @@ export type Page =
   | "projects"
   | "overview"
   | "processes"
+  | "commands"
   | "signals"
   | "hmi-editor"
   | "hmi-runtime"
