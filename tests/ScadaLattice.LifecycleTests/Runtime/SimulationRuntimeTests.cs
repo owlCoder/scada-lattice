@@ -1,10 +1,11 @@
-﻿using ScadaLattice.Domain.Simulators;
+﻿using ScadaLattice.Application.Simulators.Lifecycle;
+using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Infrastructure.SimulationRuntime;
 using ScadaLattice.Simulators.Sdk;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ScadaLattice.LifecycleTests.Runtime
@@ -25,7 +26,8 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 inflowM3PerSec: 0.1,
                 outflowM3PerSec: 0.05);
 
-            var runtime = new SimulationRuntime([factory]);
+            var store = new TestLifecycleInstanceStore();
+            var runtime = new SimulationRuntime([factory], store);
 
             var parameters = new Dictionary<string, double>
             {
@@ -37,62 +39,73 @@ namespace ScadaLattice.LifecycleTests.Runtime
 
             var instance = SimulatorInstance.CreateReady(
                 instanceId, projectId, definitionId, "tank-01", parameters);
+            store.Seed(instance);
 
             Assert.Equal(TimeSpan.Zero, instance.SimulatedAt);
             Assert.Equal(InstanceState.Ready, instance.State);
 
             // Start + 20 koraka po 1 s -> 20 s, 5 m3 (50%)
             var running = instance.Start(expectedStateVersion: 1);
+            Assert.True(await store.TryUpdateAsync(running, expectedStateVersion: 1));
             await runtime.ApplyAsync(running, LifecycleOperation.Start);
 
             Assert.NotNull(factory.LatestModel);
             Assert.Equal(4.0, factory.LatestModel!.VolumeM3, precision: 3);
             Assert.Equal(40.0, factory.LatestModel.LevelPercent, precision: 3);
 
+            SimulationStepOutput? lastOutput = null;
             for (var i = 0; i < 20; i++)
             {
-                var ticked = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
-                Assert.True(ticked);
+                lastOutput = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
+                Assert.NotNull(lastOutput);
             }
 
+            Assert.Equal(20, lastOutput!.Sequence);
             Assert.Equal(TimeSpan.FromSeconds(20), factory.LatestModel.SimulatedTime);
             Assert.Equal(5.0, factory.LatestModel.VolumeM3, precision: 3);
             Assert.Equal(50.0, factory.LatestModel.LevelPercent, precision: 3);
 
             // Pause -> simulaciono vreme i nivo u modelu ostaju zamrznuti (20 s, 50%)
-            var paused = running.Pause(expectedStateVersion: 2);
+            var currentAfterSteps = await store.GetAsync(projectId, instanceId);
+            Assert.NotNull(currentAfterSteps);
+            var paused = currentAfterSteps!.Pause(expectedStateVersion: currentAfterSteps.StateVersion);
+            Assert.True(await store.TryUpdateAsync(paused, expectedStateVersion: currentAfterSteps.StateVersion));
             await runtime.ApplyAsync(paused, LifecycleOperation.Pause);
 
             var tickWhilePaused = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
-            Assert.False(tickWhilePaused);
+            Assert.Null(tickWhilePaused);
             Assert.Equal(TimeSpan.FromSeconds(20), factory.LatestModel.SimulatedTime);
             Assert.Equal(50.0, factory.LatestModel.LevelPercent, precision: 3);
 
             // Resume + 10 koraka -> 30 s, 5.5 m3 (55%)
-            var resumed = paused.Resume(expectedStateVersion: 3);
+            var resumed = paused.Resume(expectedStateVersion: paused.StateVersion);
+            Assert.True(await store.TryUpdateAsync(resumed, expectedStateVersion: paused.StateVersion));
             await runtime.ApplyAsync(resumed, LifecycleOperation.Resume);
 
             for (var i = 0; i < 10; i++)
             {
-                var ticked = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
-                Assert.True(ticked);
+                lastOutput = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
+                Assert.NotNull(lastOutput);
             }
 
+            Assert.Equal(30, lastOutput!.Sequence);
             Assert.Equal(TimeSpan.FromSeconds(30), factory.LatestModel.SimulatedTime);
             Assert.Equal(5.5, factory.LatestModel.VolumeM3, precision: 3);
             Assert.Equal(55.0, factory.LatestModel.LevelPercent, precision: 3);
 
             // Stop -> zaustavlja dalje korake i čuva poslednje vrednosti
-            var stopped = resumed.Stop(expectedStateVersion: 4);
+            var stopped = resumed.Stop(expectedStateVersion: resumed.StateVersion);
+            Assert.True(await store.TryUpdateAsync(stopped, expectedStateVersion: resumed.StateVersion));
             await runtime.ApplyAsync(stopped, LifecycleOperation.Stop);
 
-            Assert.False(await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0));
+            Assert.Null(await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0));
             Assert.Equal(TimeSpan.FromSeconds(30), factory.LatestModel.SimulatedTime);
             Assert.Equal(55.0, factory.LatestModel.LevelPercent, precision: 3);
 
             // Reset -> novi model iz početnih parametara, isti ID, vreme 0, nivo 40%, bez Step(0)
             var previousModel = factory.LatestModel;
-            var resetInstance = stopped.Reset(expectedStateVersion: 5);
+            var resetInstance = stopped.Reset(expectedStateVersion: stopped.StateVersion);
+            Assert.True(await store.TryUpdateAsync(resetInstance, expectedStateVersion: stopped.StateVersion));
             await runtime.ApplyAsync(resetInstance, LifecycleOperation.Reset);
 
             Assert.NotSame(previousModel, factory.LatestModel);
@@ -107,18 +120,23 @@ namespace ScadaLattice.LifecycleTests.Runtime
             var projectId = Guid.NewGuid();
             var instanceId = Guid.NewGuid();
             var factory = new ReferenceTankModelFactory("tank-model", 10.0, 4.0, 0.1, 0.05);
-            var runtime = new SimulationRuntime([factory]);
+            var store = new TestLifecycleInstanceStore();
+            var runtime = new SimulationRuntime([factory], store);
 
             var initial = SimulatorInstance.CreateReady(
                 instanceId, projectId, "tank-model", "tank-1", new Dictionary<string, double>());
+            store.Seed(initial);
+
             var running = initial.Start(1);
+            Assert.True(await store.TryUpdateAsync(running, expectedStateVersion: 1));
 
             await runtime.ApplyAsync(running, LifecycleOperation.Start);
             await runtime.ApplyAsync(running, LifecycleOperation.Start);
 
             Assert.Equal(1, factory.CreatedModelsCount);
 
-            await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
+            var step = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
+            Assert.NotNull(step);
             Assert.Equal(1, factory.LatestModel!.StepCalls);
         }
 
@@ -131,22 +149,72 @@ namespace ScadaLattice.LifecycleTests.Runtime
 
             var faultyFactory = new FaultingModelFactory("faulty-model", throwOnStep: true);
             var healthyFactory = new ReferenceTankModelFactory("tank-model", 10.0, 4.0, 0.1, 0.05);
-            var runtime = new SimulationRuntime([faultyFactory, healthyFactory]);
+            var store = new TestLifecycleInstanceStore();
+            var runtime = new SimulationRuntime([faultyFactory, healthyFactory], store);
 
-            var faultyRunning = SimulatorInstance.CreateReady(
-                faultyId, projectId, "faulty-model", "faulty", new Dictionary<string, double>()).Start(1);
-            var healthyRunning = SimulatorInstance.CreateReady(
-                healthyId, projectId, "tank-model", "healthy", new Dictionary<string, double>()).Start(1);
+            var faultyInitial = SimulatorInstance.CreateReady(
+                faultyId, projectId, "faulty-model", "faulty", new Dictionary<string, double>());
+            var healthyInitial = SimulatorInstance.CreateReady(
+                healthyId, projectId, "tank-model", "healthy", new Dictionary<string, double>());
+
+            store.Seed(faultyInitial);
+            store.Seed(healthyInitial);
+
+            var faultyRunning = faultyInitial.Start(1);
+            var healthyRunning = healthyInitial.Start(1);
+
+            Assert.True(await store.TryUpdateAsync(faultyRunning, expectedStateVersion: 1));
+            Assert.True(await store.TryUpdateAsync(healthyRunning, expectedStateVersion: 1));
 
             await runtime.ApplyAsync(faultyRunning, LifecycleOperation.Start);
             await runtime.ApplyAsync(healthyRunning, LifecycleOperation.Start);
 
-            Assert.False(await runtime.ExecuteTickAsync(projectId, faultyId, dtSeconds: 1.0));
-            Assert.True(await runtime.ExecuteTickAsync(projectId, healthyId, dtSeconds: 1.0));
+            Assert.Null(await runtime.ExecuteTickAsync(projectId, faultyId, dtSeconds: 1.0));
+            Assert.NotNull(await runtime.ExecuteTickAsync(projectId, healthyId, dtSeconds: 1.0));
             Assert.Equal(1, healthyFactory.LatestModel!.StepCalls);
         }
 
-        // --- Testni helperi za domen simulacije ---
+        // --- Testni store i helperi za domen simulacije ---
+
+        private sealed class TestLifecycleInstanceStore : ILifecycleInstanceStore
+        {
+            private readonly ConcurrentDictionary<(Guid ProjectId, Guid InstanceId), SimulatorInstance> _items = new();
+            private readonly object _sync = new();
+
+            public void Seed(SimulatorInstance instance)
+                => _items[(instance.ProjectId, instance.Id)] = instance;
+
+            public Task<SimulatorInstance?> GetAsync(
+                Guid projectId,
+                Guid instanceId,
+                CancellationToken cancellationToken = default)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _items.TryGetValue((projectId, instanceId), out var item);
+                return Task.FromResult(item);
+            }
+
+            public Task<bool> TryUpdateAsync(
+                SimulatorInstance updated,
+                int expectedStateVersion,
+                CancellationToken cancellationToken = default)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                lock (_sync)
+                {
+                    var key = (updated.ProjectId, updated.Id);
+                    if (!_items.TryGetValue(key, out var current))
+                        return Task.FromResult(false);
+
+                    if (current.StateVersion != expectedStateVersion)
+                        return Task.FromResult(false);
+
+                    _items[key] = updated;
+                    return Task.FromResult(true);
+                }
+            }
+        }
 
         private sealed class ReferenceTankModelFactory : ISimulatorModelFactory
         {

@@ -1,5 +1,6 @@
 ﻿
 using Microsoft.Extensions.Logging;
+using ScadaLattice.Application.Simulators.Lifecycle;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
         private readonly double _dtSeconds;
         private readonly TimeSpan _tickInterval;
         private readonly ILogger<SimulationWorker>? _logger;
+        private readonly ITelemetryPublisher _publisher;
 
         private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
 
@@ -20,11 +22,14 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
 
         public SimulationWorker(
             SimulationRuntime runtime,
+            ITelemetryPublisher publisher,
             double dtSeconds = 1.0,
             TimeSpan? tickInterval = null,
             ILogger<SimulationWorker>? logger = null)
         {
             _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
+            _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
+
 
             if (dtSeconds <= 0 ||
                 double.IsNaN(dtSeconds) ||
@@ -120,6 +125,7 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
             }
         }
 
+
         private async Task LoopAsync(
             CancellationToken cancellationToken)
         {
@@ -137,12 +143,29 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
 
                         try
                         {
-                            await _runtime.ExecuteTickAsync(
+                            var output = await _runtime.ExecuteTickAsync(
                                 projectId,
                                 instanceId,
                                 _dtSeconds,
-                                cancellationToken)
-                                .ConfigureAwait(false);
+                                cancellationToken).ConfigureAwait(false);
+
+                            if (output is not null)
+                            {
+                                try
+                                {
+                                    await _publisher.PublishAsync(
+                                        output,
+                                        cancellationToken).ConfigureAwait(false);
+                                }
+                                catch (Exception ex) when (
+                                    ex is not OperationCanceledException)
+                                {
+                                    _logger?.LogError(
+                                        ex,
+                                        "Publishing telemetry failed for instance {InstanceId}.",
+                                        instanceId);
+                                }
+                            }
                         }
                         catch (OperationCanceledException)
                             when (cancellationToken.IsCancellationRequested)

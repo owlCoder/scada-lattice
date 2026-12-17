@@ -27,5 +27,6 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
         public TimeSpan SimulatedTime { get; set; } = TimeSpan.Zero;
         public bool IsTickingEnabled { get; set; }
         public bool HasFaulted { get; set; }
+        public long Sequence { get; set; }
     }
 }

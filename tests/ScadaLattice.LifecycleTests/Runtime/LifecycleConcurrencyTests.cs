@@ -2,6 +2,11 @@
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Infrastructure.SimulationRuntime;
 using ScadaLattice.Simulators.Sdk;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace ScadaLattice.LifecycleTests.Runtime;
 
@@ -12,36 +17,48 @@ public sealed class LifecycleConcurrencyTests
     {
         var projectId = Guid.NewGuid();
         var instanceId = Guid.NewGuid();
-        var runtime = new SimulationRuntime([]);
+
+        var store = new TestLifecycleInstanceStore();
+        var runtime = new SimulationRuntime(
+            Array.Empty<ISimulatorModelFactory>(),
+            store);
 
         var activeOperations = 0;
         var maxConcurrentOperations = 0;
         var gateObj = new object();
 
-        Task<int> RunOp(int id) => runtime.RunExclusiveAsync(projectId, instanceId, async _ =>
-        {
-            lock (gateObj)
-            {
-                activeOperations++;
-                if (activeOperations > maxConcurrentOperations)
-                    maxConcurrentOperations = activeOperations;
-            }
-
-            try
-            {
-                await Task.Delay(20);
-                return id;
-            }
-            finally
-            {
-                lock (gateObj)
+        Task<int> RunOp(int id) =>
+            runtime.RunExclusiveAsync(
+                projectId,
+                instanceId,
+                async _ =>
                 {
-                    activeOperations--;
-                }
-            }
-        });
+                    lock (gateObj)
+                    {
+                        activeOperations++;
 
-        var results = await Task.WhenAll(RunOp(1), RunOp(2), RunOp(3));
+                        if (activeOperations > maxConcurrentOperations)
+                            maxConcurrentOperations = activeOperations;
+                    }
+
+                    try
+                    {
+                        await Task.Delay(20);
+                        return id;
+                    }
+                    finally
+                    {
+                        lock (gateObj)
+                        {
+                            activeOperations--;
+                        }
+                    }
+                });
+
+        var results = await Task.WhenAll(
+            RunOp(1),
+            RunOp(2),
+            RunOp(3));
 
         Assert.Equal(3, results.Length);
         Assert.Equal(1, maxConcurrentOperations);
@@ -52,37 +69,106 @@ public sealed class LifecycleConcurrencyTests
     {
         var projectId = Guid.NewGuid();
         var instanceId = Guid.NewGuid();
-        var factory = new BlockingStepModelFactory("blocking-model");
-        var runtime = new SimulationRuntime([factory]);
 
-        var running = SimulatorInstance.CreateReady(
-            instanceId, projectId, "blocking-model", "tank-sync", new Dictionary<string, double>()).Start(1);
+        using var factory = new BlockingStepModelFactory("blocking-model");
 
+        var store = new TestLifecycleInstanceStore();
+        var runtime = new SimulationRuntime(
+            [factory],
+            store);
+
+        var initial = SimulatorInstance.CreateReady(
+            instanceId,
+            projectId,
+            "blocking-model",
+            "tank-sync",
+            new Dictionary<string, double>());
+        store.Seed(initial);
+
+        var running = initial.Start(initial.StateVersion);
+        Assert.True(await store.TryUpdateAsync(running, initial.StateVersion));
         await runtime.ApplyAsync(running, LifecycleOperation.Start);
 
-        var tickTask = Task.Run(() => runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0));
-        await factory.LatestModel!.StepEntered.WaitAsync(TimeSpan.FromSeconds(2));
+        var tickTask = Task.Run(() => runtime.ExecuteTickAsync(
+            projectId,
+            instanceId,
+            dtSeconds: 1.0));
 
-        var pauseTask = Task.Run(async () =>
-        {
-            var paused = running.Pause(2);
-            await runtime.ApplyAsync(paused, LifecycleOperation.Pause);
-            return true;
-        });
+        await factory.LatestModel!.StepEntered.WaitAsync(
+            TimeSpan.FromSeconds(2));
+
+        var pauseTask = runtime.ApplyAsync(
+            running,
+            LifecycleOperation.Pause);
 
         await Task.Delay(25);
         Assert.False(pauseTask.IsCompleted);
 
         factory.LatestModel.ReleaseStep.Release();
 
-        var completed = await Task.WhenAll(tickTask, pauseTask).WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.True(completed[0]);
-        Assert.True(completed[1]);
+        var tickOutput = await tickTask.WaitAsync(
+            TimeSpan.FromSeconds(5));
+        await pauseTask.WaitAsync(
+            TimeSpan.FromSeconds(5));
 
-        Assert.False(await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0));
+        Assert.NotNull(tickOutput);
+
+        var currentAfterTick = await store.GetAsync(projectId, instanceId);
+        Assert.NotNull(currentAfterTick);
+
+        var paused = currentAfterTick!.Pause(currentAfterTick.StateVersion);
+        Assert.True(await store.TryUpdateAsync(paused, currentAfterTick.StateVersion));
+        await runtime.ApplyAsync(paused, LifecycleOperation.Pause);
+
+        var nextOutput = await runtime.ExecuteTickAsync(
+            projectId,
+            instanceId,
+            dtSeconds: 1.0);
+
+        Assert.Null(nextOutput);
     }
 
-    private sealed class BlockingStepModelFactory : ISimulatorModelFactory
+    private sealed class TestLifecycleInstanceStore : ILifecycleInstanceStore
+    {
+        private readonly ConcurrentDictionary<(Guid ProjectId, Guid InstanceId), SimulatorInstance> _items = new();
+        private readonly object _sync = new();
+
+        public void Seed(SimulatorInstance instance)
+            => _items[(instance.ProjectId, instance.Id)] = instance;
+
+        public Task<SimulatorInstance?> GetAsync(
+            Guid projectId,
+            Guid instanceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.TryGetValue((projectId, instanceId), out var item);
+            return Task.FromResult(item);
+        }
+
+        public Task<bool> TryUpdateAsync(
+            SimulatorInstance updated,
+            int expectedStateVersion,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            lock (_sync)
+            {
+                var key = (updated.ProjectId, updated.Id);
+                if (!_items.TryGetValue(key, out var current))
+                    return Task.FromResult(false);
+
+                if (current.StateVersion != expectedStateVersion)
+                    return Task.FromResult(false);
+
+                _items[key] = updated;
+                return Task.FromResult(true);
+            }
+        }
+    }
+
+    private sealed class BlockingStepModelFactory : ISimulatorModelFactory, IDisposable
     {
         public BlockingStepModelFactory(string definitionId)
         {
@@ -96,31 +182,49 @@ public sealed class LifecycleConcurrencyTests
         }
 
         public SimulatorManifest Manifest { get; }
+
         public BlockingStepModel? LatestModel { get; private set; }
 
-        public ISimulatorModel Create(IReadOnlyDictionary<string, double> parameters)
+        public ISimulatorModel Create(
+            IReadOnlyDictionary<string, double> parameters)
         {
+            LatestModel?.Dispose();
             LatestModel = new BlockingStepModel();
             return LatestModel;
+        }
+
+        public void Dispose()
+        {
+            LatestModel?.Dispose();
         }
     }
 
     private sealed class BlockingStepModel : ISimulatorModel, IDisposable
     {
         public SemaphoreSlim StepEntered { get; } = new(0, 1);
+
         public SemaphoreSlim ReleaseStep { get; } = new(0, 1);
 
         public IReadOnlyList<TagSample> Step(double dtSeconds)
         {
             StepEntered.Release();
+
             if (!ReleaseStep.Wait(TimeSpan.FromSeconds(5)))
-                throw new TimeoutException("Timed out waiting to release step.");
+            {
+                throw new TimeoutException(
+                    "Timed out waiting to release step.");
+            }
 
             return Array.Empty<TagSample>();
         }
 
-        public CommandResult HandleCommand(string commandId, IReadOnlyDictionary<string, SimulatorValue> args)
-            => throw new NotSupportedException("Commands are not tested in this concurrency test model.");
+        public CommandResult HandleCommand(
+            string commandId,
+            IReadOnlyDictionary<string, SimulatorValue> args)
+        {
+            throw new NotSupportedException(
+                "Commands are not tested in this concurrency test model.");
+        }
 
         public void Dispose()
         {

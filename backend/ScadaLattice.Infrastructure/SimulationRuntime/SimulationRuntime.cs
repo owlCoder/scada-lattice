@@ -15,11 +15,13 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
     {
         private readonly ConcurrentDictionary<(Guid ProjectId, Guid InstanceId), InstanceExecution> _executions = new();
         private readonly IReadOnlyDictionary<string, ISimulatorModelFactory> _factoriesByDefinitionId;
+        private readonly ILifecycleInstanceStore _store;
 
-        public SimulationRuntime(IEnumerable<ISimulatorModelFactory> factories)
+        public SimulationRuntime(IEnumerable<ISimulatorModelFactory> factories, ILifecycleInstanceStore store)
         {
             ArgumentNullException.ThrowIfNull(factories);
 
+            _store = store ?? throw new ArgumentNullException(nameof(store));
             _factoriesByDefinitionId = factories.ToDictionary(
                 f => f.Manifest.DefinitionId,
                 f => f,
@@ -49,12 +51,15 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
             }
         }
 
+
         public async Task ApplyAsync(
             SimulatorInstance updated,
             LifecycleOperation operation,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(updated);
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             var execution = GetOrCreate(updated.ProjectId, updated.Id);
 
@@ -69,6 +74,7 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
                 execution.Gate.Release();
             }
         }
+
 
         private void ApplyCore(
             InstanceExecution execution,
@@ -133,7 +139,8 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
             }
         }
 
-        public async Task<bool> ExecuteTickAsync(
+
+        public async Task<SimulationStepOutput?> ExecuteTickAsync(
             Guid projectId,
             Guid instanceId,
             double dtSeconds,
@@ -153,7 +160,7 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
                 (projectId, instanceId),
                 out var execution))
             {
-                return false;
+                return null;
             }
 
             await execution.Gate.WaitAsync(cancellationToken)
@@ -167,46 +174,72 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
                     execution.HasFaulted ||
                     execution.Model is null)
                 {
-                    return false;
+                    return null;
                 }
+
+                var current = await _store.GetAsync(
+                    projectId,
+                    instanceId,
+                    CancellationToken.None).ConfigureAwait(false);
+
+                if (current is not { State: InstanceState.Running })
+                    return null;
+
+                var elapsed = TimeSpan.FromSeconds(dtSeconds);
+
+                IReadOnlyList<TagSample> samples;
 
                 try
                 {
-                    var elapsed = TimeSpan.FromSeconds(dtSeconds);
-
-                    execution.Model.Step(dtSeconds);
-
-                    execution.SimulatedTime += elapsed;
-
-                    if (execution.LatestInstance is
-                        { State: InstanceState.Running } current)
-                    {
-                        execution.LatestInstance =
-                            current.AdvanceTime(elapsed);
-                    }
-
-                    return true;
+                    samples = execution.Model.Step(dtSeconds);
                 }
                 catch (Exception)
                 {
                     execution.HasFaulted = true;
                     execution.IsTickingEnabled = false;
 
-                    if (execution.LatestInstance is
-                        { State: InstanceState.Running } current)
+                    var failed = current.MarkError(current.StateVersion);
+
+                    if (await _store.TryUpdateAsync(
+                        failed,
+                        current.StateVersion,
+                        CancellationToken.None).ConfigureAwait(false))
                     {
-                        execution.LatestInstance =
-                            current.MarkError(current.StateVersion);
+                        execution.LatestInstance = failed;
                     }
 
-                    return false;
+                    return null;
                 }
+
+                var advanced = current.AdvanceTime(elapsed);
+
+                if (!await _store.TryUpdateAsync(
+                    advanced,
+                    current.StateVersion,
+                    CancellationToken.None).ConfigureAwait(false))
+                {
+                    execution.IsTickingEnabled = false;
+                    return null;
+                }
+
+                execution.LatestInstance = advanced;
+                execution.SimulatedTime = advanced.SimulatedAt;
+
+                execution.Sequence++;
+
+                return new SimulationStepOutput(
+                    projectId,
+                    instanceId,
+                    execution.Sequence,
+                    advanced.SimulatedAt,
+                    samples);
             }
             finally
             {
                 execution.Gate.Release();
             }
         }
+
 
         private InstanceExecution GetOrCreate(Guid projectId, Guid instanceId)
             => _executions.GetOrAdd((projectId, instanceId), key => new InstanceExecution(key.ProjectId, key.InstanceId));
