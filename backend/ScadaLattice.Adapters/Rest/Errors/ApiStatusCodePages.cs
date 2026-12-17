@@ -1,4 +1,3 @@
-
 using Microsoft.AspNetCore.Diagnostics;
 using ScadaLattice.Application.Abstractions;
 
@@ -20,7 +19,10 @@ public static class ApiStatusCodePages
         var isInstanceRoute = httpContext.Request.Path
             .StartsWithSegments("/api/v1/instances");
 
-        if (!isProjectRoute && !isInstanceRoute)
+        var isEventsRoute = httpContext.Request.Path
+            .StartsWithSegments("/api/v1/events");
+
+        if (!isProjectRoute && !isInstanceRoute && !isEventsRoute)
         {
             return Task.CompletedTask;
         }
@@ -33,9 +35,11 @@ public static class ApiStatusCodePages
             400 => ("VALIDATION_ERROR", "Request format is invalid."),
             401 => ("UNAUTHENTICATED", "Authentication is required."),
             403 => ("FORBIDDEN", "You do not have permission to perform this operation."),
-            404 => ("NOT_FOUND", isProjectRoute
-                ? "Project was not found."
-                : "Simulator instance was not found."),
+            404 => ("NOT_FOUND", isEventsRoute
+                ? "The requested resource was not found."
+                : isProjectRoute
+                    ? "Project was not found."
+                    : "Simulator instance was not found."),
             405 => ("METHOD_NOT_ALLOWED", "The HTTP method is not supported for this resource."),
             409 => ("CONFLICT", "The request conflicts with the current resource state."),
             415 => ("UNSUPPORTED_MEDIA_TYPE", "The request content type is not supported. Use application/json."),
