@@ -320,4 +320,39 @@ public sealed class DatasetMappingTests
         Assert.All(result.Issues, issue => Assert.DoesNotContain("secret", issue.Message));
         Assert.All(result.Issues, issue => Assert.DoesNotContain("hunter2", issue.Message));
     }
+
+    [Theory]
+    [InlineData("a-column-name-that-is-longer-than-sixty-four-characters-in-the-file")]
+    [InlineData("bad\u0000name")]
+    [InlineData("x\u200By")]
+    [InlineData("\u202Eevil")]
+    public void A_too_long_or_invisible_column_name_is_an_error_without_the_name(string name)
+    {
+        var result = DatasetMapping.Create(ValidColumns(), [.. Header, name]);
+
+        Assert.False(result.IsValid);
+        var issue = Assert.Single(result.Issues);
+        Assert.Equal(MappingIssueCodes.InvalidColumnName, issue.Code);
+        Assert.Equal("header[4]", issue.Field);
+        Assert.Null(issue.Column);
+    }
+
+    [Fact]
+    public void An_empty_column_from_a_trailing_comma_is_only_unmapped()
+    {
+        var result = DatasetMapping.Create(ValidColumns(), [.. Header, ""]);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(MappingIssueCodes.UnmappedColumn, Assert.Single(result.Issues).Code);
+    }
+
+    [Fact]
+    public void Mapping_a_column_with_a_bad_name_gives_one_error()
+    {
+        var name = new string('x', DatasetMapping.MaxColumnNameLength + 1);
+
+        var result = DatasetMapping.Create([.. ValidColumns(), Columns.Float(name, "long.name")], [.. Header, name]);
+
+        Assert.Equal(MappingIssueCodes.InvalidColumnName, Assert.Single(result.Issues).Code);
+    }
 }
