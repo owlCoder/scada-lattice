@@ -27,6 +27,8 @@ export type EventFilters = {
 
 export type EventQuery = EventFilters & { page: number; pageSize: number }
 
+export type EventSearch = EventQuery & { projectId: string }
+
 export type EventPage = {
   items: AuditEvent[]
   totalCount: number
