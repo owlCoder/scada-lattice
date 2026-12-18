@@ -4,6 +4,7 @@ using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Events;
 using ScadaLattice.Adapters.Rest.Projects;
+using ScadaLattice.Adapters.Rest.Simulators;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
@@ -11,6 +12,8 @@ using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
+using ScadaLattice.Infrastructure.SimulatorRegistry;
+using ScadaLattice.Infrastructure.TagRegistry;
 using ScadaLattice.Infrastructure.AuditRepository;
 using ScadaLattice.Application.Audit;
 using ScadaLattice.Adapters.Audit;
@@ -50,6 +53,14 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
 
     builder.Services.AddInMemoryProjectRepository();
     builder.Services.AddSingleton<IProjectIdempotencyPort, InMemoryProjectIdempotencyPort>();
+    // SC-02 and SC-04 have in-memory stores only, so they are wired next to the in-memory project store.
+    // With PostgreSQL project storage the simulator operations are not available yet.
+    builder.Services.AddInMemoryTagRegistry();
+    builder.Services.AddInMemorySimulatorRegistry();
+    builder.Services.AddSimulatorApi();
+    // Project export, import and copy carry instances first and their tags second.
+    builder.Services.AddInstancesConfigSection();
+    builder.Services.AddTagsConfigSection();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
 {

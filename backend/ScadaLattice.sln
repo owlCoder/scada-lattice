@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScadaLattice.SimulatorTests
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScadaLattice.TagTests", "..\tests\ScadaLattice.TagTests\ScadaLattice.TagTests.csproj", "{0E5D8B1E-9E9E-428F-92C7-15092C586598}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScadaLattice.Simulators.Conveyor", "..\simulators\conveyor_example\ScadaLattice.Simulators.Conveyor.csproj", "{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScadaLattice.AuditTests", "..\tests\ScadaLattice.AuditTests\ScadaLattice.AuditTests.csproj", "{C7A535D6-139E-4FB1-99F4-7F8E9DEBD028}"
 EndProject
 Global
@@ -141,6 +143,18 @@ Global
 		{0E5D8B1E-9E9E-428F-92C7-15092C586598}.Release|x64.Build.0 = Release|Any CPU
 		{0E5D8B1E-9E9E-428F-92C7-15092C586598}.Release|x86.ActiveCfg = Release|Any CPU
 		{0E5D8B1E-9E9E-428F-92C7-15092C586598}.Release|x86.Build.0 = Release|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Debug|x64.Build.0 = Debug|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Debug|x86.Build.0 = Debug|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Release|x64.ActiveCfg = Release|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Release|x64.Build.0 = Release|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Release|x86.ActiveCfg = Release|Any CPU
+		{B1357143-6AF5-4389-BAB0-6CB82E6D4ECB}.Release|x86.Build.0 = Release|Any CPU
 		{C7A535D6-139E-4FB1-99F4-7F8E9DEBD028}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{C7A535D6-139E-4FB1-99F4-7F8E9DEBD028}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C7A535D6-139E-4FB1-99F4-7F8E9DEBD028}.Debug|x64.ActiveCfg = Debug|Any CPU
