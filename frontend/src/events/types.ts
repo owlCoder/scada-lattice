@@ -35,5 +35,3 @@ export type EventPage = {
   page: number
   pageSize: number
 }
-
-export type InstanceOption = { instanceId: string; name: string }
