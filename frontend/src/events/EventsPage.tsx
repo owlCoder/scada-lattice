@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import Icon from '../components/ui/Icon'
-import { instances, listEvents } from './api'
-import type { AuditCategory, AuditEvent, AuditOutcome, EventFilters, EventPage, EventQuery } from './types'
+import { listProjects, type ProjectSummary } from '../projects/api'
+import { searchEvents } from './api'
+import type { AuditCategory, AuditEvent, AuditOutcome, EventFilters, EventPage, EventSearch } from './types'
 import './EventsPage.css'
 
 const pageSize = 20
@@ -16,7 +17,6 @@ const outcomes: Record<AuditOutcome, { label: string; tone: string; icon: string
   DENIED: { label: 'Denied', tone: 'status--denied', icon: 'lock' },
   FAILED: { label: 'Failed', tone: 'status--warning', icon: 'warning' },
 }
-const instanceNames = new Map(instances.map(instance => [instance.instanceId, instance.name]))
 const utc = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric', month: 'short', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit',
@@ -24,9 +24,18 @@ const utc = new Intl.DateTimeFormat('en-GB', {
 })
 
 type LoadState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; result: EventPage }
-type EventsPageProps = { load?: (query: EventQuery, signal: AbortSignal) => Promise<EventPage> }
+type ProjectsState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; projects: ProjectSummary[] }
+type EventsPageProps = {
+  load?: (query: EventSearch, signal: AbortSignal) => Promise<EventPage>
+  loadProjects?: (signal: AbortSignal) => Promise<ProjectSummary[]>
+}
 
-export default function EventsPage({ load = listEvents }: EventsPageProps) {
+const messageOf = (error: unknown, fallback: string) => error instanceof Error && error.message ? error.message : fallback
+
+export default function EventsPage({ load = searchEvents, loadProjects = listProjects }: EventsPageProps) {
+  const [projects, setProjects] = useState<ProjectsState>({ kind: 'loading' })
+  const [projectsAttempt, setProjectsAttempt] = useState(0)
+  const [projectId, setProjectId] = useState('')
   const [draft, setDraft] = useState<EventFilters>(noFilters)
   const [filters, setFilters] = useState<EventFilters>(noFilters)
   const [page, setPage] = useState(1)
@@ -36,15 +45,24 @@ export default function EventsPage({ load = listEvents }: EventsPageProps) {
 
   useEffect(() => {
     const controller = new AbortController()
-    load({ ...filters, page, pageSize }, controller.signal).then(result => {
-      if (!controller.signal.aborted) setState({ kind: 'ready', result })
+    loadProjects(controller.signal).then(list => {
+      if (!controller.signal.aborted) setProjects({ kind: 'ready', projects: list })
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setState({ kind: 'error', message: error instanceof Error && error.message ? error.message : 'Could not load events.' })
-      }
+      if (!controller.signal.aborted) setProjects({ kind: 'error', message: messageOf(error, 'Could not load projects.') })
     })
     return () => controller.abort()
-  }, [load, filters, page, attempt])
+  }, [loadProjects, projectsAttempt])
+
+  useEffect(() => {
+    if (!projectId) return
+    const controller = new AbortController()
+    load({ ...filters, projectId, page, pageSize }, controller.signal).then(result => {
+      if (!controller.signal.aborted) setState({ kind: 'ready', result })
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setState({ kind: 'error', message: messageOf(error, 'Could not load events.') })
+    })
+    return () => controller.abort()
+  }, [load, projectId, filters, page, attempt])
 
   function reload() {
     setState({ kind: 'loading' })
@@ -57,6 +75,17 @@ export default function EventsPage({ load = listEvents }: EventsPageProps) {
     setFilters(next)
     setPage(1)
     reload()
+  }
+
+  function chooseProject(next: string) {
+    setProjectId(next)
+    setPage(1)
+    reload()
+  }
+
+  function retryProjects() {
+    setProjects({ kind: 'loading' })
+    setProjectsAttempt(value => value + 1)
   }
 
   function goTo(next: number) {
@@ -84,15 +113,19 @@ export default function EventsPage({ load = listEvents }: EventsPageProps) {
 
     <form className="toolbar events-filters" aria-label="Filter events" onSubmit={submit}>
       <label className="field">
+        <span>Project</span>
+        <select value={projectId} disabled={projects.kind !== 'ready'} onChange={event => chooseProject(event.target.value)}>
+          <option value="">{projects.kind === 'loading' ? 'Loading projects…' : 'Select a project'}</option>
+          {projects.kind === 'ready' && projects.projects.map(project => <option key={project.projectId} value={project.projectId}>{project.name}</option>)}
+        </select>
+      </label>
+      <label className="field">
         <span>User</span>
         <input value={draft.actorId} placeholder="operator-1" onChange={event => edit('actorId')(event.target.value)} />
       </label>
       <label className="field">
         <span>Instance</span>
-        <select value={draft.instanceId} onChange={event => edit('instanceId')(event.target.value)}>
-          <option value="">All instances</option>
-          {instances.map(instance => <option key={instance.instanceId} value={instance.instanceId}>{instance.name}</option>)}
-        </select>
+        <input value={draft.instanceId} placeholder="Instance ID" onChange={event => edit('instanceId')(event.target.value)} />
       </label>
       <label className="field">
         <span>Category</span>
@@ -115,22 +148,34 @@ export default function EventsPage({ load = listEvents }: EventsPageProps) {
       Every event of request <span className="mono">{filters.correlationId}</span>, oldest at the bottom.
     </p>}
 
-    {state.kind === 'loading' && <div className="empty-state" role="status"><p>Loading events…</p></div>}
+    {projects.kind === 'error' && <div className="inline-error" role="alert">
+      <Icon name="warning" size={14} />
+      <span>{projects.message}</span>
+      <button type="button" className="button button--compact" onClick={retryProjects}>Retry</button>
+    </div>}
 
-    {state.kind === 'error' && <div className="inline-error" role="alert">
+    {!projectId && projects.kind === 'ready' && <div className="empty-state" role="status">
+      <div className="empty-icon"><Icon name="layers" size={24} /></div>
+      <h2>Select a project</h2>
+      <p>{projects.projects.length ? 'Events are shown for one project at a time.' : 'You do not have access to any project yet.'}</p>
+    </div>}
+
+    {projectId && state.kind === 'loading' && <div className="empty-state" role="status"><p>Loading events…</p></div>}
+
+    {projectId && state.kind === 'error' && <div className="inline-error" role="alert">
       <Icon name="warning" size={14} />
       <span>{state.message}</span>
       <button type="button" className="button button--compact" onClick={reload}>Retry</button>
     </div>}
 
-    {state.kind === 'ready' && state.result.items.length === 0 && <div className="empty-state" role="status">
+    {projectId && state.kind === 'ready' && state.result.items.length === 0 && <div className="empty-state" role="status">
       <div className="empty-icon"><Icon name="shield" size={24} /></div>
       <h2>No events found</h2>
       <p>{filtered ? 'No events match these filters.' : 'No events have been recorded yet.'}</p>
       {filtered && <button type="button" className="button events-clear" onClick={() => apply(noFilters)}>Clear filters</button>}
     </div>}
 
-    {state.kind === 'ready' && state.result.items.length > 0 && <>
+    {projectId && state.kind === 'ready' && state.result.items.length > 0 && <>
       <div className="table-card">
         <table aria-label="Audit events">
           <thead>
@@ -153,6 +198,7 @@ export default function EventsPage({ load = listEvents }: EventsPageProps) {
               open={expanded === event.eventId}
               onToggle={() => setExpanded(expanded === event.eventId ? undefined : event.eventId)}
               onShowFlow={() => apply({ ...noFilters, correlationId: event.correlationId })}
+              onFilterInstance={instanceId => apply({ ...filters, instanceId })}
             />)}
           </tbody>
         </table>
@@ -166,9 +212,15 @@ export default function EventsPage({ load = listEvents }: EventsPageProps) {
   </div>
 }
 
-type EventRowProps = { event: AuditEvent; open: boolean; onToggle: () => void; onShowFlow: () => void }
+type EventRowProps = {
+  event: AuditEvent
+  open: boolean
+  onToggle: () => void
+  onShowFlow: () => void
+  onFilterInstance: (instanceId: string) => void
+}
 
-function EventRow({ event, open, onToggle, onShowFlow }: EventRowProps) {
+function EventRow({ event, open, onToggle, onShowFlow, onFilterInstance }: EventRowProps) {
   const outcome = outcomes[event.outcome]
   const hasDetails = event.previousState !== null || event.newState !== null || event.version !== null
   return <>
@@ -181,7 +233,11 @@ function EventRow({ event, open, onToggle, onShowFlow }: EventRowProps) {
         {event.reason && <small className="mono">{event.reason}</small>}
       </td>
       <td>{event.actorId ?? <span className="muted" title="System event or no signed-in user">—</span>}</td>
-      <td>{event.instanceId ? instanceNames.get(event.instanceId) ?? <span className="mono">{event.instanceId}</span> : '—'}</td>
+      <td>
+        {event.instanceId ? <button type="button" className="text-button mono" aria-label={'Filter by instance ' + event.instanceId} title={event.instanceId} onClick={() => onFilterInstance(event.instanceId!)}>
+          {event.instanceId.slice(0, 8)}
+        </button> : '—'}
+      </td>
       <td className="mono">{event.resourceId ?? '—'}</td>
       <td>
         <button type="button" className="text-button mono" aria-label={'Show flow ' + event.correlationId} title="Show every event of this request" onClick={onShowFlow}>
