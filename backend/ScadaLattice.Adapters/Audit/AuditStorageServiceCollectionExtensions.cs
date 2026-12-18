@@ -55,6 +55,7 @@ public static class AuditStorageServiceCollectionExtensions
 
         services.AddProjectAuditPort();
         services.AddCommandAuditPort();
+        services.AddLifecycleAuditPort();
         return services;
     }
 }
