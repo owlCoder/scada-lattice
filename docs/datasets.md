@@ -61,6 +61,9 @@ Svaka kolona dobija ulogu: `timestamp` (vreme reda), `value` (postaje tag) ili `
 | `VALUE_COLUMN_REQUIRED` | greška | nema nijedne kolone sa vrednošću |
 | `COLUMN_CANNOT_BE_TAG` | greška | kolona za vreme ili oznaku ima polja taga |
 | `INVALID_COLUMN_MAPPING` | greška | tip, ključ, jedinica ili opseg ne prolaze pravila taga |
+| `INVALID_COLUMN_NAME` | greška | ime kolone u fajlu je duže od 64 znaka ili ima kontrolne ili nevidljive znakove; `Field` je mesto u zaglavlju (`header[i]`), a ime se ne vraća |
+
+Nemapirana kolona se zanemaruje uz upozorenje `UNMAPPED_COLUMN`, a ne dobija kvalitet, jer kvalitet (`Good`, `Bad`, `Stale`) pripada vrednosti taga, a za kolonu bez mapiranja ne postoji tag, tip ni opseg prema kojima bi se vrednost ocenila; ako ta kolona treba da ima kvalitet, mapira se sa ulogom `value`.
 
 Svaka kolona sa vrednošću postaje tag sa `SourceKind = Csv` i `SourceId` = ID skupa, samo za čitanje. Ključ, tip, jedinica i opseg prate pravila iz `docs/architecture/tag-registry.md`.
 

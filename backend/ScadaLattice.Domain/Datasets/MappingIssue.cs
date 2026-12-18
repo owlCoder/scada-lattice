@@ -25,4 +25,5 @@ public static class MappingIssueCodes
     public const string ValueColumnRequired = "VALUE_COLUMN_REQUIRED";
     public const string ColumnCannotBeTag = "COLUMN_CANNOT_BE_TAG";
     public const string InvalidColumnMapping = "INVALID_COLUMN_MAPPING";
+    public const string InvalidColumnName = "INVALID_COLUMN_NAME";
 }

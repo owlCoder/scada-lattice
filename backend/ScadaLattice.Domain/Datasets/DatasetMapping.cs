@@ -1,4 +1,5 @@
-﻿using ScadaLattice.Domain.Tags;
+﻿using System.Globalization;
+using ScadaLattice.Domain.Tags;
 
 namespace ScadaLattice.Domain.Datasets;
 
@@ -6,6 +7,8 @@ public sealed class DatasetMapping
 {
     private static readonly Guid ValidationProjectId = new("00000000-0000-0000-0000-000000000001");
     private static readonly Guid ValidationDatasetId = new("00000000-0000-0000-0000-000000000002");
+
+    public const int MaxColumnNameLength = 64;
 
     private DatasetMapping(
         string timestampColumn,
@@ -29,7 +32,7 @@ public sealed class DatasetMapping
         ArgumentNullException.ThrowIfNull(header);
 
         var issues = new List<MappingIssue>();
-        var headerCounts = CountHeader(header);
+        var (headerCounts, unsafeColumns) = CountHeader(header, issues);
         var mappedColumns = new HashSet<string>(StringComparer.Ordinal);
         var tagKeys = new HashSet<string>(StringComparer.Ordinal);
         var timestampColumns = new List<string>();
@@ -60,7 +63,10 @@ public sealed class DatasetMapping
                 continue;
             }
 
-            CheckInHeader(column, path, headerCounts, issues);
+            if (!unsafeColumns.Contains(column))
+            {
+                CheckInHeader(column, path, headerCounts, issues);
+            }
 
             switch (mapping.Role)
             {
@@ -131,21 +137,42 @@ public sealed class DatasetMapping
         return new DatasetMappingResult(mappingResult, issues.AsReadOnly());
     }
 
-    private static Dictionary<string, int> CountHeader(IReadOnlyList<string> header)
+    // A column name from the file that is too long or has control or invisible format characters is an error
+    // that names its position in the header, not the name. An empty name (a trailing comma) is only unmapped.
+    private static (Dictionary<string, int> Counts, HashSet<string> Unsafe) CountHeader(
+        IReadOnlyList<string> header,
+        List<MappingIssue> issues)
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var column in header)
+        var unsafeColumns = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < header.Count; index++)
         {
+            var column = header[index];
             if (column is null)
             {
+                continue;
+            }
+
+            if (IsUnsafeName(column))
+            {
+                unsafeColumns.Add(column);
+                issues.Add(Error(
+                    MappingIssueCodes.InvalidColumnName,
+                    null,
+                    $"header[{index}]",
+                    $"A column name in the file must not be longer than {MaxColumnNameLength} characters or contain control or invisible characters."));
                 continue;
             }
 
             counts[column] = counts.TryGetValue(column, out var count) ? count + 1 : 1;
         }
 
-        return counts;
+        return (counts, unsafeColumns);
     }
+
+    private static bool IsUnsafeName(string column) =>
+        column.Length > MaxColumnNameLength
+        || column.Any(c => char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format);
 
     private static void CheckInHeader(
         string column,
