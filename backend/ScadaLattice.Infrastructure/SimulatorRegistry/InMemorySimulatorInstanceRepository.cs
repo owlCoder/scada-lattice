@@ -1,15 +1,38 @@
 using ScadaLattice.Domain.Simulators;
+using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
 
 namespace ScadaLattice.Infrastructure.SimulatorRegistry;
 
 /// <summary>
 /// Process-local store of simulator instances for Development and tests. Instances are immutable,
-/// so the stored objects can be returned as they are.
+/// so the stored objects can be returned as they are. The store takes part in the in-memory unit of work,
+/// so a failed operation restores the instances it had before.
 /// </summary>
-public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepository
+public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepository, IInMemoryTransactionParticipant
 {
     private readonly object _gate = new();
-    private readonly Dictionary<Guid, SimulatorInstance> _instances = new();
+    private Dictionary<Guid, SimulatorInstance> _instances = new();
+
+    public object Capture()
+    {
+        lock (_gate)
+        {
+            return new Dictionary<Guid, SimulatorInstance>(_instances);
+        }
+    }
+
+    public void Restore(object snapshot)
+    {
+        if (snapshot is not Dictionary<Guid, SimulatorInstance> instances)
+        {
+            throw new ArgumentException("The snapshot was not captured by an instance repository.", nameof(snapshot));
+        }
+
+        lock (_gate)
+        {
+            _instances = new Dictionary<Guid, SimulatorInstance>(instances);
+        }
+    }
 
     public Task AddAsync(SimulatorInstance instance, CancellationToken cancellationToken = default)
     {
@@ -66,6 +89,17 @@ public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepo
         lock (_gate)
         {
             return Task.FromResult(NameTaken(projectId, name));
+        }
+    }
+
+    public Task<bool> RemoveAsync(Guid projectId, Guid instanceId, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            var removed = _instances.TryGetValue(instanceId, out var instance)
+                && instance.ProjectId == projectId
+                && _instances.Remove(instanceId);
+            return Task.FromResult(removed);
         }
     }
 
