@@ -12,16 +12,16 @@ public sealed class SimulatorsController : ControllerBase
 {
     private readonly SimulatorAccess _access;
     private readonly ISimulatorCatalog _catalog;
-    private readonly RegisterInstanceHandler _register;
+    private readonly AuditedRegisterInstanceHandler _register;
     private readonly ListInstancesHandler _list;
-    private readonly RemoveInstanceHandler _remove;
+    private readonly AuditedRemoveInstanceHandler _remove;
 
     public SimulatorsController(
         SimulatorAccess access,
         ISimulatorCatalog catalog,
-        RegisterInstanceHandler register,
+        AuditedRegisterInstanceHandler register,
         ListInstancesHandler list,
-        RemoveInstanceHandler remove)
+        AuditedRemoveInstanceHandler remove)
     {
         _access = access;
         _catalog = catalog;
@@ -55,16 +55,13 @@ public sealed class SimulatorsController : ControllerBase
         [FromBody] RegisterInstanceRequest request,
         CancellationToken cancellationToken)
     {
-        // The user comes from the security context, never from the body.
-        var userId = await _access.RequireProjectAsync(request.ProjectId, cancellationToken);
+        // The handler takes the user from the security context and audits every attempt (SC-09).
         var result = await _register.HandleAsync(
-            new RegisterInstanceCommand(
-                request.ProjectId,
-                request.DefinitionId,
-                request.Name,
-                request.Parameters,
-                request.SchemaVersion,
-                userId),
+            request.ProjectId,
+            request.DefinitionId,
+            request.Name,
+            request.Parameters,
+            request.SchemaVersion,
             cancellationToken);
 
         var response = new RegisterInstanceResponse(
@@ -103,10 +100,7 @@ public sealed class SimulatorsController : ControllerBase
         [FromQuery] Guid projectId,
         CancellationToken cancellationToken)
     {
-        var userId = await _access.RequireProjectAsync(projectId, cancellationToken);
-        var result = await _remove.HandleAsync(
-            new RemoveInstanceCommand(projectId, instanceId, userId),
-            cancellationToken);
+        var result = await _remove.HandleAsync(projectId, instanceId, cancellationToken);
         return Ok(new RemoveInstanceResponse(result.InstanceId, result.ProjectConfigVersion, result.RemovedTagCount));
     }
 }

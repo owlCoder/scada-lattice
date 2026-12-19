@@ -18,6 +18,9 @@ public static class SimulatorApiServiceCollectionExtensions
         services.AddSingleton<ISimulatorModelFactory, TankModelFactory>();
         services.AddSingleton<ISimulatorModelFactory, ConveyorModelFactory>();
         services.AddScoped<SimulatorAccess>();
+        services.AddScoped<SimulatorAudit>();
+        services.AddScoped<AuditedRegisterInstanceHandler>();
+        services.AddScoped<AuditedRemoveInstanceHandler>();
         services.AddScoped<RegisterInstanceHandler>();
         services.AddScoped<ListInstancesHandler>();
         services.AddScoped<RemoveInstanceHandler>();
