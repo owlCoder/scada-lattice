@@ -14,6 +14,7 @@ using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Simulators;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.Projects;
+using ScadaLattice.Application.Simulators;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Domain.Tags;
@@ -221,6 +222,72 @@ public sealed class SimulatorsHttpTests
         Assert.Equal("INSTANCE_NOT_FOUND", DomainCode(json));
     }
 
+    [Fact]
+    public async Task RegisterAndRemove_AreAudited_WithTheProjectAndTheInstance()
+    {
+        await using var host = await TestHost.StartAsync();
+        var projectId = await host.AddProjectAsync(Alice, "Postrojenje A");
+        using var created = await host.SendAsync(HttpMethod.Post, Instances, Alice, Body(projectId, "tank-01"));
+        using var createdJson = await ReadAsync(created);
+        var instanceId = createdJson.RootElement.GetProperty("instanceId").GetGuid();
+
+        using var removed = await host.SendAsync(HttpMethod.Delete, $"{Instances}/{instanceId:D}?projectId={projectId:D}", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        var events = host.Audit(projectId);
+        Assert.Equal(
+            new[] { SimulatorAuditActions.Register, SimulatorAuditActions.Remove },
+            events.Select(auditEvent => auditEvent.Action));
+        Assert.All(events, auditEvent =>
+        {
+            Assert.Equal(SimulatorAuditOutcomes.Succeeded, auditEvent.Outcome);
+            Assert.Equal(Alice, auditEvent.ActorId);
+            Assert.Equal(projectId, auditEvent.ProjectId);
+            Assert.Equal(instanceId, auditEvent.InstanceId);
+            Assert.Equal(instanceId.ToString("D"), auditEvent.ResourceId);
+            Assert.Null(auditEvent.Reason);
+            Assert.False(string.IsNullOrWhiteSpace(auditEvent.CorrelationId));
+        });
+    }
+
+    [Fact]
+    public async Task RejectedAndAnonymousRequests_AreAudited_WithTheErrorCodeAsReason()
+    {
+        await using var host = await TestHost.StartAsync();
+        var projectId = await host.AddProjectAsync(Alice, "Postrojenje A");
+        using var first = await host.SendAsync(HttpMethod.Post, Instances, Alice, Body(projectId, "tank-01"));
+
+        using var duplicate = await host.SendAsync(HttpMethod.Post, Instances, Alice, Body(projectId, "tank-01"));
+        using var anonymous = await host.SendAsync(HttpMethod.Post, Instances, user: null, Body(projectId, "tank-02"));
+
+        using var duplicateJson = await AssertErrorAsync(duplicate, HttpStatusCode.Conflict, "CONFLICT");
+        await AssertErrorAsync(anonymous, HttpStatusCode.Unauthorized, "UNAUTHENTICATED");
+        var events = host.Audit(projectId);
+        Assert.Equal(
+            new[] { SimulatorAuditOutcomes.Succeeded, SimulatorAuditOutcomes.Failed, SimulatorAuditOutcomes.Denied },
+            events.Select(auditEvent => auditEvent.Outcome));
+        Assert.Equal(DomainCode(duplicateJson), events[1].Reason);
+        Assert.Equal(Alice, events[1].ActorId);
+        Assert.Null(events[1].InstanceId);
+        Assert.Equal("UNAUTHENTICATED", events[2].Reason);
+        Assert.Null(events[2].ActorId);
+        Assert.Single(await host.Instances.ListAsync(projectId));
+    }
+
+    [Fact]
+    public async Task EventsOfOneRequest_CarryTheCorrelationIdOfItsResponse()
+    {
+        await using var host = await TestHost.StartAsync();
+        var projectId = await host.AddProjectAsync(Alice, "Postrojenje A");
+        using var first = await host.SendAsync(HttpMethod.Post, Instances, Alice, Body(projectId, "tank-01"));
+
+        using var duplicate = await host.SendAsync(HttpMethod.Post, Instances, Alice, Body(projectId, "tank-01"));
+
+        using var json = await AssertErrorAsync(duplicate, HttpStatusCode.Conflict, "CONFLICT");
+        var correlationId = json.RootElement.GetProperty("error").GetProperty("correlationId").GetString();
+        Assert.Equal(correlationId, host.Audit(projectId)[1].CorrelationId);
+    }
+
     private static string Body(
         Guid projectId,
         string name,
@@ -286,6 +353,14 @@ public sealed class SimulatorsHttpTests
         public ISimulatorInstanceRepository Instances => app.Services.GetRequiredService<ISimulatorInstanceRepository>();
 
         public ITagLookup Tags => app.Services.GetRequiredService<ITagLookup>();
+
+        // AddInMemorySimulatorRegistry registers the in-memory audit port, the same one the application uses
+        // until the SC-09 adapter is registered.
+        public IReadOnlyList<SimulatorAuditEvent> Audit(Guid projectId) =>
+            ((DevelopmentSimulatorAudit)app.Services.GetRequiredService<ISimulatorAuditPort>())
+            .ReadEvents()
+            .Where(auditEvent => auditEvent.ProjectId == projectId)
+            .ToArray();
 
         private IProjectRepository Projects => app.Services.GetRequiredService<IProjectRepository>();
 

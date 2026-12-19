@@ -4,7 +4,22 @@ import type { SimulatorDefinition, SimulatorInstance } from '../src/simulators/t
 
 const base = '/api/v1/simulators'
 
+// Ordered by definition id, as the backend catalog returns them.
 export const demoDefinitions: SimulatorDefinition[] = [{
+  definitionId: 'conveyor-model',
+  name: 'Transportna traka',
+  schemaVersion: '1.0',
+  parameters: { lengthM: 10, speedMPerS: 0.5, itemSpacingM: 2 },
+  tags: [
+    { id: 'speed', type: 'float', access: 'readwrite', unit: 'm/s', min: 0, max: 5 },
+    { id: 'running', type: 'boolean', access: 'readwrite', unit: null, min: null, max: null },
+    { id: 'items_delivered', type: 'integer', access: 'read', unit: null, min: 0, max: null },
+  ],
+  commands: [
+    { id: 'set_running', args: { running: 'boolean' } },
+    { id: 'set_speed', args: { speed: 'float' } },
+  ],
+}, {
   definitionId: 'tank-model',
   name: 'Rezervoar sa pumpom',
   schemaVersion: '1.0',
@@ -15,6 +30,23 @@ export const demoDefinitions: SimulatorDefinition[] = [{
   ],
   commands: [{ id: 'set_pump', args: { enabled: 'boolean' } }],
 }]
+
+// The same parameter rules as the models on the backend. Each returns the first rejected parameter.
+const rejectedParameter: Record<string, (p: Record<string, number>) => string | undefined> = {
+  'tank-model': p => {
+    if (p.capacityM3 <= 0) return 'capacityM3'
+    if (p.initialM3 < 0 || p.initialM3 > p.capacityM3) return 'initialM3'
+    if (p.inflowM3PerS < 0) return 'inflowM3PerS'
+    if (p.outflowM3PerS < 0) return 'outflowM3PerS'
+    return undefined
+  },
+  'conveyor-model': p => {
+    if (p.lengthM <= 0) return 'lengthM'
+    if (p.speedMPerS < 0 || p.speedMPerS > 5) return 'speedMPerS'
+    if (p.itemSpacingM <= 0) return 'itemSpacingM'
+    return undefined
+  },
+}
 
 type Reply = { status: number; body: unknown }
 
@@ -49,11 +81,8 @@ export function createDemoSimulators() {
       // Number.isFinite is false for a missing value, text, NaN and Infinity.
       if (!Number.isFinite(parameters[key])) return invalid('parameters.' + key)
     }
-    // The same rules as the tank model on the backend.
-    if (parameters.capacityM3 <= 0) return invalid('parameters.capacityM3')
-    if (parameters.initialM3 < 0 || parameters.initialM3 > parameters.capacityM3) return invalid('parameters.initialM3')
-    if (parameters.inflowM3PerS < 0) return invalid('parameters.inflowM3PerS')
-    if (parameters.outflowM3PerS < 0) return invalid('parameters.outflowM3PerS')
+    const rejected = rejectedParameter[definition.definitionId]?.(parameters)
+    if (rejected) return invalid('parameters.' + rejected)
     if (instances.some(item => item.projectId === projectId && item.name === name)) {
       return reject(409, 'CONFLICT', { domainCode: 'DUPLICATE_INSTANCE_NAME' })
     }

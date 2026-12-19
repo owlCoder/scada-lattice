@@ -24,6 +24,8 @@ public static class SimulatorRegistryServiceCollectionExtensions
         services.AddSingleton<IInMemoryTransactionParticipant>(
             provider => provider.GetRequiredService<InMemorySimulatorInstanceRepository>());
         services.AddSingleton<ISimulatorCatalog, SimulatorCatalog>();
+         // Stand-in until SC-09 registers its adapter for the port. TryAdd never replaces a real adapter.
+        services.TryAddSingleton<ISimulatorAuditPort, DevelopmentSimulatorAudit>();
         return services;
     }
 

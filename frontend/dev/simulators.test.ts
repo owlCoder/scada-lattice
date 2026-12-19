@@ -3,18 +3,19 @@ import { createDemoSimulators } from './simulators'
 
 const instancesUrl = '/api/v1/simulators/instances'
 const tank = { capacityM3: 10, initialM3: 4, inflowM3PerS: 0.1, outflowM3PerS: 0.05 }
+const conveyor = { lengthM: 10, speedMPerS: 0.5, itemSpacingM: 2 }
 const request = (change: object = {}) => ({ projectId: 'project-1', definitionId: 'tank-model', name: 'Tank A', parameters: tank, schemaVersion: '1.0', ...change })
 
 // Small helpers so the tests read status / error details without casts everywhere.
 function call(handle: ReturnType<typeof createDemoSimulators>, method: string, url: string, body?: unknown) {
   const reply = handle(method, url, body)!
-  const data = reply.body as { instanceId: string; instances: { name: string }[]; definitions: unknown[]; error: { details: { domainCode?: string; field?: string } } }
+  const data = reply.body as { instanceId: string; instances: { name: string }[]; definitions: { definitionId: string }[]; tags: { id: string }[]; error: { details: { domainCode?: string; field?: string } } }
   return { status: reply.status, data, details: data.error?.details }
 }
 
 it('registers, lists by project in name order and removes an instance', () => {
   const handle = createDemoSimulators()
-  expect(call(handle, 'GET', '/api/v1/simulators/definitions').data.definitions).toHaveLength(1)
+  expect(call(handle, 'GET', '/api/v1/simulators/definitions').data.definitions.map(item => item.definitionId)).toEqual(['conveyor-model', 'tank-model'])
   expect(call(handle, 'POST', instancesUrl, request({ name: 'Tank B' })).status).toBe(201)
   const created = call(handle, 'POST', instancesUrl, request())
   expect(created.status).toBe(201)
@@ -27,6 +28,21 @@ it('registers, lists by project in name order and removes an instance', () => {
   const again = call(handle, 'DELETE', removeUrl)
   expect(again.status).toBe(404)
   expect(again.details.domainCode).toBe('INSTANCE_NOT_FOUND')
+})
+
+it('registers a conveyor next to a tank and applies the conveyor rules', () => {
+  const handle = createDemoSimulators()
+  const post = (change: object) => call(handle, 'POST', instancesUrl, request({ definitionId: 'conveyor-model', name: 'Belt A', parameters: conveyor, ...change }))
+  expect(post({ parameters: { ...conveyor, speedMPerS: 6 } }).details.field).toBe('parameters.speedMPerS')
+  expect(post({ parameters: { ...conveyor, lengthM: 0 } }).details.field).toBe('parameters.lengthM')
+  expect(post({ parameters: { ...conveyor, itemSpacingM: 0 } }).details.field).toBe('parameters.itemSpacingM')
+  expect(post({ parameters: tank }).details.field).toBe('parameters.capacityM3')
+
+  const created = post({})
+  expect(created.status).toBe(201)
+  expect(created.data.tags.map(item => item.id)).toEqual(['speed', 'running', 'items_delivered'])
+  expect(call(handle, 'POST', instancesUrl, request()).status).toBe(201)
+  expect(call(handle, 'GET', instancesUrl + '?projectId=project-1').data.instances.map(item => item.name)).toEqual(['Belt A', 'Tank A'])
 })
 
 it('rejects requests that break the contract rules', () => {
