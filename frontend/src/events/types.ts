@@ -27,11 +27,11 @@ export type EventFilters = {
 
 export type EventQuery = EventFilters & { page: number; pageSize: number }
 
+export type EventSearch = EventQuery & { projectId: string }
+
 export type EventPage = {
   items: AuditEvent[]
   totalCount: number
   page: number
   pageSize: number
 }
-
-export type InstanceOption = { instanceId: string; name: string }

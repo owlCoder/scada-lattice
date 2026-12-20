@@ -1,15 +1,9 @@
-import type { AuditEvent, InstanceOption } from './types'
+import type { AuditEvent } from './types'
 
-const plantA = '16567608-cf84-4186-820b-214944cb0000'
-const tank01 = '4b0f3a52-7d1e-4c55-9f0a-2a6f1c000001'
-const tank02 = '4b0f3a52-7d1e-4c55-9f0a-2a6f1c000002'
+export const plantA = '16567608-cf84-4186-820b-214944cb0000'
+export const tank01 = '4b0f3a52-7d1e-4c55-9f0a-2a6f1c000001'
+export const tank02 = '4b0f3a52-7d1e-4c55-9f0a-2a6f1c000002'
 const hvac01 = '4b0f3a52-7d1e-4c55-9f0a-2a6f1c000003'
-
-export const mockInstances: InstanceOption[] = [
-  { instanceId: tank01, name: 'tank-01' },
-  { instanceId: tank02, name: 'tank-02' },
-  { instanceId: hvac01, name: 'hvac-01' },
-]
 
 type EventValues = Partial<AuditEvent> & Pick<AuditEvent, 'category' | 'action' | 'correlationId'>
 

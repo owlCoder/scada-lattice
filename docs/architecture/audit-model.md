@@ -58,8 +58,31 @@ Nova radnja ne traži promenu baze.
 ## Pretraga (`AuditEventQuery`)
 
 Filteri (svi opcioni, kombinuju se sa I): `ProjectId`, `Category`, `ActorId`, `InstanceId`, `From` (uključivo), `To` (isključivo), `CorrelationId`.
-Podrazumevano najnovije prvo; `Page` ≥ 1, `PageSize` 1..200 (podrazumevano 50). Istovremeni događaji se sortiraju po `id`.
-Neispravan upit baca `InvalidAuditQueryException` (kod `AUDIT_QUERY_INVALID`, HTTP 400).
+Podrazumevano najnovije prvo; `Page` 1..10 000, `PageSize` 1..200 (podrazumevano 50). Istovremeni događaji se sortiraju po `id`.
+Neispravan upit baca `InvalidAuditQueryException`. API ga vraća kao 400 `VALIDATION_ERROR` sa `details.reasonCode` = `AUDIT_QUERY_INVALID`.
+
+## API
+
+`GET /api/v1/events`, samo čitanje. Kontroler: `Rest/Events/EventsController.cs`. Pristup proverava `Application/Audit/SearchAuditEventsHandler.cs`.
+
+| Parametar | Obavezan | Format |
+|---|---|---|
+| `projectId` | da | UUID |
+| `category` | ne | `SECURITY`, `CONFIGURATION` ili `PROCESS` |
+| `actorId`, `correlationId` | ne | tekst, tačno poklapanje |
+| `instanceId` | ne | UUID |
+| `from` (uključivo), `to` (isključivo) | ne | ISO 8601; bez pomeraja se računa kao UTC. Znak `+` u adresi piše se kao `%2B`. |
+| `page`, `pageSize` | ne | podrazumevano 1 i 50; `page` najviše 10 000, `pageSize` najviše 200 |
+
+Prazan parametar (`category=`) je isto kao da nije poslat. Odgovor: `items`, `totalCount`, `page`, `pageSize`. `previousState` i `newState` su JSON tekst, ne ugnježdeni objekti.
+
+| Status | `code` | Kada |
+|---|---|---|
+| 400 | `VALIDATION_ERROR`, uz `details.reasonCode` = `AUDIT_QUERY_INVALID` | nedostaje `projectId` ili je neki filter neispravan |
+| 401 | `UNAUTHENTICATED` | korisnik nije prijavljen |
+| 404 | `NOT_FOUND` | projekat ne postoji ili ga korisnik ne vidi; odgovor je isti |
+
+`projectId` je obavezan jer bi pretraga bez njega vratila događaje svih projekata. Zato se događaji bez projekta (npr. `auth.login`) ne vide kroz ovaj API.
 
 ## Greške
 
@@ -69,7 +92,30 @@ Neispravan upit baca `InvalidAuditQueryException` (kod `AUDIT_QUERY_INVALID`, HT
 | `DuplicateAuditEventException` | `AUDIT_EVENT_DUPLICATE` |
 | `InvalidAuditQueryException` | `AUDIT_QUERY_INVALID` |
 
+## Skladište (`Audit:Storage`)
+
+Bira se u `Program.cs` preko `AddAuditStorage` (`Adapters/Audit/AuditStorageServiceCollectionExtensions.cs`), isto kao `Projects:Storage`.
+
+| Vrednost | Skladište | Napomena |
+|---|---|---|
+| `InMemory` | memorija | Samo u Development okruženju, jer se audit gubi pri restartu. |
+| `Postgres` | PostgreSQL | Konekcija: `ConnectionStrings:Audit`, pa `SCADALATTICE_AUDIT_CONNECTION`, pa baza projekata (`ConnectionStrings:Projects` ili `SCADALATTICE_PROJECTS_CONNECTION`). |
+
+Bez podešavanja: `InMemory` u Development okruženju, `Postgres` u ostalim. Druga vrednost zaustavlja pokretanje sa jasnom porukom. Uz skladište se registruje i `IProjectAuditPort` (SC-01 → audit), u oba slučaja.
+
+Registracija ne pokreće migraciju, isto kao kod projekata. Za to postoji `MigrateAuditDatabaseAsync`.
+
+Testovi: `tests/ScadaLattice.AuditTests/Adapters/AuditStorageRegistrationTests.cs`.
+
+## Odluke tima
+
+- Kod greške: API vraća `VALIDATION_ERROR` (specifikacija 7.2), a naš kod `AUDIT_QUERY_INVALID` ide u `details.reasonCode`.
+- Ko sme da čita audit: specifikacija to ne ograničava, pa audit projekta čita svako ko sme da čita projekat (`ProjectAction.Read`).
+- Događaji bez projekta (npr. `auth.login`) ne prikazuju se kroz `GET /api/v1/events`. Specifikacija traži pretragu po projektu, a ti događaji su opcioni.
+- `Page` je ograničen na 10 000 (`AuditEventQuery.MaxPage`), da `(Page - 1) * PageSize` ne prekorači `int`.
+
 ## Otvoreno
 
-- Ko sme da čita audit: specifikacija ne kaže, odlučuje tim.
-- PostgreSQL skladište (Vojin).
+- Adapter za SC-03 (`ILifecycleAuditPort`): radi Jovan, uz dogovor sa timom 3.
+- Adapter za SC-06 (`ICommandAuditPort`): Jovan.
+- Ekran događaja na `GET /api/v1/events`: Lazar, kada ovaj API uđe u `sc09`.
