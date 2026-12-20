@@ -1,4 +1,5 @@
-﻿using ScadaLattice.Application.Simulators.Lifecycle;
+﻿
+using ScadaLattice.Application.Simulators.Lifecycle;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Infrastructure.SimulationRuntime;
 using ScadaLattice.Simulators.Sdk;
@@ -39,6 +40,7 @@ namespace ScadaLattice.LifecycleTests.Runtime
 
             var instance = SimulatorInstance.CreateReady(
                 instanceId, projectId, definitionId, "tank-01", parameters);
+
             store.Seed(instance);
 
             Assert.Equal(TimeSpan.Zero, instance.SimulatedAt);
@@ -46,17 +48,25 @@ namespace ScadaLattice.LifecycleTests.Runtime
 
             // Start + 20 koraka po 1 s -> 20 s, 5 m3 (50%)
             var running = instance.Start(expectedStateVersion: 1);
-            Assert.True(await store.TryUpdateAsync(running, expectedStateVersion: 1));
-            await runtime.ApplyAsync(running, LifecycleOperation.Start);
+
+            Assert.True(await store.TryUpdateAsync(
+                running,
+                expectedStateVersion: 1));
+
+            await ApplyUnderLockAsync(
+                runtime, projectId, instanceId, running, LifecycleOperation.Start);
 
             Assert.NotNull(factory.LatestModel);
             Assert.Equal(4.0, factory.LatestModel!.VolumeM3, precision: 3);
             Assert.Equal(40.0, factory.LatestModel.LevelPercent, precision: 3);
 
             SimulationStepOutput? lastOutput = null;
+
             for (var i = 0; i < 20; i++)
             {
-                lastOutput = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
+                lastOutput = await runtime.ExecuteTickAsync(
+                    projectId, instanceId, dtSeconds: 1.0);
+
                 Assert.NotNull(lastOutput);
             }
 
@@ -65,26 +75,44 @@ namespace ScadaLattice.LifecycleTests.Runtime
             Assert.Equal(5.0, factory.LatestModel.VolumeM3, precision: 3);
             Assert.Equal(50.0, factory.LatestModel.LevelPercent, precision: 3);
 
-            // Pause -> simulaciono vreme i nivo u modelu ostaju zamrznuti (20 s, 50%)
+            // Pause -> simulaciono vreme i nivo ostaju zamrznuti.
             var currentAfterSteps = await store.GetAsync(projectId, instanceId);
-            Assert.NotNull(currentAfterSteps);
-            var paused = currentAfterSteps!.Pause(expectedStateVersion: currentAfterSteps.StateVersion);
-            Assert.True(await store.TryUpdateAsync(paused, expectedStateVersion: currentAfterSteps.StateVersion));
-            await runtime.ApplyAsync(paused, LifecycleOperation.Pause);
 
-            var tickWhilePaused = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
+            Assert.NotNull(currentAfterSteps);
+
+            var paused = currentAfterSteps!.Pause(
+                expectedStateVersion: currentAfterSteps.StateVersion);
+
+            Assert.True(await store.TryUpdateAsync(
+                paused,
+                expectedStateVersion: currentAfterSteps.StateVersion));
+
+            await ApplyUnderLockAsync(
+                runtime, projectId, instanceId, paused, LifecycleOperation.Pause);
+
+            var tickWhilePaused = await runtime.ExecuteTickAsync(
+                projectId, instanceId, dtSeconds: 1.0);
+
             Assert.Null(tickWhilePaused);
             Assert.Equal(TimeSpan.FromSeconds(20), factory.LatestModel.SimulatedTime);
             Assert.Equal(50.0, factory.LatestModel.LevelPercent, precision: 3);
 
             // Resume + 10 koraka -> 30 s, 5.5 m3 (55%)
-            var resumed = paused.Resume(expectedStateVersion: paused.StateVersion);
-            Assert.True(await store.TryUpdateAsync(resumed, expectedStateVersion: paused.StateVersion));
-            await runtime.ApplyAsync(resumed, LifecycleOperation.Resume);
+            var resumed = paused.Resume(
+                expectedStateVersion: paused.StateVersion);
+
+            Assert.True(await store.TryUpdateAsync(
+                resumed,
+                expectedStateVersion: paused.StateVersion));
+
+            await ApplyUnderLockAsync(
+                runtime, projectId, instanceId, resumed, LifecycleOperation.Resume);
 
             for (var i = 0; i < 10; i++)
             {
-                lastOutput = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
+                lastOutput = await runtime.ExecuteTickAsync(
+                    projectId, instanceId, dtSeconds: 1.0);
+
                 Assert.NotNull(lastOutput);
             }
 
@@ -93,20 +121,35 @@ namespace ScadaLattice.LifecycleTests.Runtime
             Assert.Equal(5.5, factory.LatestModel.VolumeM3, precision: 3);
             Assert.Equal(55.0, factory.LatestModel.LevelPercent, precision: 3);
 
-            // Stop -> zaustavlja dalje korake i čuva poslednje vrednosti
-            var stopped = resumed.Stop(expectedStateVersion: resumed.StateVersion);
-            Assert.True(await store.TryUpdateAsync(stopped, expectedStateVersion: resumed.StateVersion));
-            await runtime.ApplyAsync(stopped, LifecycleOperation.Stop);
+            // Stop -> zaustavlja dalje korake i čuva poslednje vrednosti.
+            var stopped = resumed.Stop(
+                expectedStateVersion: resumed.StateVersion);
 
-            Assert.Null(await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0));
+            Assert.True(await store.TryUpdateAsync(
+                stopped,
+                expectedStateVersion: resumed.StateVersion));
+
+            await ApplyUnderLockAsync(
+                runtime, projectId, instanceId, stopped, LifecycleOperation.Stop);
+
+            Assert.Null(await runtime.ExecuteTickAsync(
+                projectId, instanceId, dtSeconds: 1.0));
+
             Assert.Equal(TimeSpan.FromSeconds(30), factory.LatestModel.SimulatedTime);
             Assert.Equal(55.0, factory.LatestModel.LevelPercent, precision: 3);
 
-            // Reset -> novi model iz početnih parametara, isti ID, vreme 0, nivo 40%, bez Step(0)
+            // Reset -> novi model iz početnih parametara.
             var previousModel = factory.LatestModel;
-            var resetInstance = stopped.Reset(expectedStateVersion: stopped.StateVersion);
-            Assert.True(await store.TryUpdateAsync(resetInstance, expectedStateVersion: stopped.StateVersion));
-            await runtime.ApplyAsync(resetInstance, LifecycleOperation.Reset);
+
+            var resetInstance = stopped.Reset(
+                expectedStateVersion: stopped.StateVersion);
+
+            Assert.True(await store.TryUpdateAsync(
+                resetInstance,
+                expectedStateVersion: stopped.StateVersion));
+
+            await ApplyUnderLockAsync(
+                runtime, projectId, instanceId, resetInstance, LifecycleOperation.Reset);
 
             Assert.NotSame(previousModel, factory.LatestModel);
             Assert.Equal(0, factory.LatestModel.ZeroStepCalls);
@@ -119,23 +162,39 @@ namespace ScadaLattice.LifecycleTests.Runtime
         {
             var projectId = Guid.NewGuid();
             var instanceId = Guid.NewGuid();
-            var factory = new ReferenceTankModelFactory("tank-model", 10.0, 4.0, 0.1, 0.05);
+
+            var factory = new ReferenceTankModelFactory(
+                "tank-model", 10.0, 4.0, 0.1, 0.05);
+
             var store = new TestLifecycleInstanceStore();
             var runtime = new SimulationRuntime([factory], store);
 
             var initial = SimulatorInstance.CreateReady(
-                instanceId, projectId, "tank-model", "tank-1", new Dictionary<string, double>());
+                instanceId,
+                projectId,
+                "tank-model",
+                "tank-1",
+                new Dictionary<string, double>());
+
             store.Seed(initial);
 
             var running = initial.Start(1);
-            Assert.True(await store.TryUpdateAsync(running, expectedStateVersion: 1));
 
-            await runtime.ApplyAsync(running, LifecycleOperation.Start);
-            await runtime.ApplyAsync(running, LifecycleOperation.Start);
+            Assert.True(await store.TryUpdateAsync(
+                running,
+                expectedStateVersion: 1));
+
+            await ApplyUnderLockAsync(
+                runtime, projectId, instanceId, running, LifecycleOperation.Start);
+
+            await ApplyUnderLockAsync(
+                runtime, projectId, instanceId, running, LifecycleOperation.Start);
 
             Assert.Equal(1, factory.CreatedModelsCount);
 
-            var step = await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0);
+            var step = await runtime.ExecuteTickAsync(
+                projectId, instanceId, dtSeconds: 1.0);
+
             Assert.NotNull(step);
             Assert.Equal(1, factory.LatestModel!.StepCalls);
         }
@@ -147,15 +206,32 @@ namespace ScadaLattice.LifecycleTests.Runtime
             var faultyId = Guid.NewGuid();
             var healthyId = Guid.NewGuid();
 
-            var faultyFactory = new FaultingModelFactory("faulty-model", throwOnStep: true);
-            var healthyFactory = new ReferenceTankModelFactory("tank-model", 10.0, 4.0, 0.1, 0.05);
+            var faultyFactory = new FaultingModelFactory(
+                "faulty-model",
+                throwOnStep: true);
+
+            var healthyFactory = new ReferenceTankModelFactory(
+                "tank-model", 10.0, 4.0, 0.1, 0.05);
+
             var store = new TestLifecycleInstanceStore();
-            var runtime = new SimulationRuntime([faultyFactory, healthyFactory], store);
+
+            var runtime = new SimulationRuntime(
+                [faultyFactory, healthyFactory],
+                store);
 
             var faultyInitial = SimulatorInstance.CreateReady(
-                faultyId, projectId, "faulty-model", "faulty", new Dictionary<string, double>());
+                faultyId,
+                projectId,
+                "faulty-model",
+                "faulty",
+                new Dictionary<string, double>());
+
             var healthyInitial = SimulatorInstance.CreateReady(
-                healthyId, projectId, "tank-model", "healthy", new Dictionary<string, double>());
+                healthyId,
+                projectId,
+                "tank-model",
+                "healthy",
+                new Dictionary<string, double>());
 
             store.Seed(faultyInitial);
             store.Seed(healthyInitial);
@@ -163,22 +239,55 @@ namespace ScadaLattice.LifecycleTests.Runtime
             var faultyRunning = faultyInitial.Start(1);
             var healthyRunning = healthyInitial.Start(1);
 
-            Assert.True(await store.TryUpdateAsync(faultyRunning, expectedStateVersion: 1));
-            Assert.True(await store.TryUpdateAsync(healthyRunning, expectedStateVersion: 1));
+            Assert.True(await store.TryUpdateAsync(
+                faultyRunning,
+                expectedStateVersion: 1));
 
-            await runtime.ApplyAsync(faultyRunning, LifecycleOperation.Start);
-            await runtime.ApplyAsync(healthyRunning, LifecycleOperation.Start);
+            Assert.True(await store.TryUpdateAsync(
+                healthyRunning,
+                expectedStateVersion: 1));
 
-            Assert.Null(await runtime.ExecuteTickAsync(projectId, faultyId, dtSeconds: 1.0));
-            Assert.NotNull(await runtime.ExecuteTickAsync(projectId, healthyId, dtSeconds: 1.0));
+            await ApplyUnderLockAsync(
+                runtime, projectId, faultyId, faultyRunning, LifecycleOperation.Start);
+
+            await ApplyUnderLockAsync(
+                runtime, projectId, healthyId, healthyRunning, LifecycleOperation.Start);
+
+            Assert.Null(await runtime.ExecuteTickAsync(
+                projectId, faultyId, dtSeconds: 1.0));
+
+            Assert.NotNull(await runtime.ExecuteTickAsync(
+                projectId, healthyId, dtSeconds: 1.0));
+
             Assert.Equal(1, healthyFactory.LatestModel!.StepCalls);
+        }
+
+        // Executes a lifecycle operation while the instance gate is already held.
+        private static async Task ApplyUnderLockAsync(
+            SimulationRuntime runtime,
+            Guid projectId,
+            Guid instanceId,
+            SimulatorInstance updated,
+            LifecycleOperation operation)
+        {
+            await runtime.RunExclusiveAsync(
+                projectId,
+                instanceId,
+                cancellationToken =>
+                {
+                    runtime.ApplyUnderLock(updated, operation);
+                    return Task.FromResult(true);
+                });
         }
 
         // --- Testni store i helperi za domen simulacije ---
 
         private sealed class TestLifecycleInstanceStore : ILifecycleInstanceStore
         {
-            private readonly ConcurrentDictionary<(Guid ProjectId, Guid InstanceId), SimulatorInstance> _items = new();
+            private readonly ConcurrentDictionary<
+                (Guid ProjectId, Guid InstanceId),
+                SimulatorInstance> _items = new();
+
             private readonly object _sync = new();
 
             public void Seed(SimulatorInstance instance)
@@ -190,7 +299,11 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 CancellationToken cancellationToken = default)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                _items.TryGetValue((projectId, instanceId), out var item);
+
+                _items.TryGetValue(
+                    (projectId, instanceId),
+                    out var item);
+
                 return Task.FromResult(item);
             }
 
@@ -204,6 +317,7 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 lock (_sync)
                 {
                     var key = (updated.ProjectId, updated.Id);
+
                     if (!_items.TryGetValue(key, out var current))
                         return Task.FromResult(false);
 
@@ -211,6 +325,7 @@ namespace ScadaLattice.LifecycleTests.Runtime
                         return Task.FromResult(false);
 
                     _items[key] = updated;
+
                     return Task.FromResult(true);
                 }
             }
@@ -234,6 +349,7 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 _initialM3 = initialM3;
                 _inflowM3PerSec = inflowM3PerSec;
                 _outflowM3PerSec = outflowM3PerSec;
+
                 Manifest = new SimulatorManifest(
                     SchemaVersion: "1.0",
                     DefinitionId: definitionId,
@@ -244,19 +360,32 @@ namespace ScadaLattice.LifecycleTests.Runtime
             }
 
             public SimulatorManifest Manifest { get; }
+
             public int CreatedModelsCount { get; private set; }
+
             public ReferenceTankModel? LatestModel { get; private set; }
 
-            public ISimulatorModel Create(IReadOnlyDictionary<string, double> parameters)
+            public ISimulatorModel Create(
+                IReadOnlyDictionary<string, double> parameters)
             {
-                var cap = parameters.TryGetValue("capacityM3", out var c) ? c : _capacityM3;
-                var init = parameters.TryGetValue("initialM3", out var v) ? v : _initialM3;
-                var inflow = parameters.TryGetValue("inflowM3PerSec", out var qi) ? qi : _inflowM3PerSec;
-                var outflow = parameters.TryGetValue("outflowM3PerSec", out var qo) ? qo : _outflowM3PerSec;
+                var cap = parameters.TryGetValue("capacityM3", out var c)
+                    ? c : _capacityM3;
 
-                var model = new ReferenceTankModel(cap, init, inflow, outflow);
+                var init = parameters.TryGetValue("initialM3", out var v)
+                    ? v : _initialM3;
+
+                var inflow = parameters.TryGetValue("inflowM3PerSec", out var qi)
+                    ? qi : _inflowM3PerSec;
+
+                var outflow = parameters.TryGetValue("outflowM3PerSec", out var qo)
+                    ? qo : _outflowM3PerSec;
+
+                var model = new ReferenceTankModel(
+                    cap, init, inflow, outflow);
+
                 CreatedModelsCount++;
                 LatestModel = model;
+
                 return model;
             }
         }
@@ -274,7 +403,9 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 double outflowM3PerSec)
             {
                 if (capacityM3 <= 0)
-                    throw new ArgumentOutOfRangeException(nameof(capacityM3), "Capacity must be positive.");
+                    throw new ArgumentOutOfRangeException(
+                        nameof(capacityM3),
+                        "Capacity must be positive.");
 
                 _capacityM3 = capacityM3;
                 VolumeM3 = Math.Clamp(initialM3, 0.0, capacityM3);
@@ -284,7 +415,8 @@ namespace ScadaLattice.LifecycleTests.Runtime
 
             public double VolumeM3 { get; private set; }
 
-            public double LevelPercent => (VolumeM3 / _capacityM3) * 100.0;
+            public double LevelPercent =>
+                (VolumeM3 / _capacityM3) * 100.0;
 
             public TimeSpan SimulatedTime { get; private set; } = TimeSpan.Zero;
 
@@ -297,31 +429,49 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 if (dtSeconds == 0.0)
                 {
                     ZeroStepCalls++;
-                    throw new ArgumentException("Step(0) is not allowed.", nameof(dtSeconds));
+
+                    throw new ArgumentException(
+                        "Step(0) is not allowed.",
+                        nameof(dtSeconds));
                 }
 
-                if (dtSeconds < 0.0 || double.IsNaN(dtSeconds) || double.IsInfinity(dtSeconds))
-                    throw new ArgumentOutOfRangeException(nameof(dtSeconds), "dtSeconds must be positive and finite.");
+                if (dtSeconds < 0.0 ||
+                    double.IsNaN(dtSeconds) ||
+                    double.IsInfinity(dtSeconds))
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(dtSeconds),
+                        "dtSeconds must be positive and finite.");
+                }
 
                 StepCalls++;
-                var nextVolume = VolumeM3 + ((_inflowM3PerSec - _outflowM3PerSec) * dtSeconds);
+
+                var nextVolume = VolumeM3 +
+                    ((_inflowM3PerSec - _outflowM3PerSec) * dtSeconds);
+
                 VolumeM3 = Math.Clamp(nextVolume, 0.0, _capacityM3);
                 SimulatedTime += TimeSpan.FromSeconds(dtSeconds);
 
                 return Array.Empty<TagSample>();
             }
 
-            public CommandResult HandleCommand(string commandId, IReadOnlyDictionary<string, SimulatorValue> args)
-                => throw new NotSupportedException("Commands are not tested in this lifecycle runtime test model.");
+            public CommandResult HandleCommand(
+                string commandId,
+                IReadOnlyDictionary<string, SimulatorValue> args)
+                => throw new NotSupportedException(
+                    "Commands are not tested in this lifecycle runtime test model.");
         }
 
         private sealed class FaultingModelFactory : ISimulatorModelFactory
         {
             private readonly bool _throwOnStep;
 
-            public FaultingModelFactory(string definitionId, bool throwOnStep)
+            public FaultingModelFactory(
+                string definitionId,
+                bool throwOnStep)
             {
                 _throwOnStep = throwOnStep;
+
                 Manifest = new SimulatorManifest(
                     SchemaVersion: "1.0",
                     DefinitionId: definitionId,
@@ -333,7 +483,8 @@ namespace ScadaLattice.LifecycleTests.Runtime
 
             public SimulatorManifest Manifest { get; }
 
-            public ISimulatorModel Create(IReadOnlyDictionary<string, double> parameters)
+            public ISimulatorModel Create(
+                IReadOnlyDictionary<string, double> parameters)
                 => new FaultingModel(_throwOnStep);
         }
 
@@ -341,18 +492,23 @@ namespace ScadaLattice.LifecycleTests.Runtime
         {
             private readonly bool _throwOnStep;
 
-            public FaultingModel(bool throwOnStep) => _throwOnStep = throwOnStep;
+            public FaultingModel(bool throwOnStep)
+                => _throwOnStep = throwOnStep;
 
             public IReadOnlyList<TagSample> Step(double dtSeconds)
             {
                 if (_throwOnStep)
-                    throw new InvalidOperationException("Simulated model error.");
+                    throw new InvalidOperationException(
+                        "Simulated model error.");
 
                 return Array.Empty<TagSample>();
             }
 
-            public CommandResult HandleCommand(string commandId, IReadOnlyDictionary<string, SimulatorValue> args)
-                => throw new NotSupportedException("Commands are not tested in this lifecycle runtime test model.");
+            public CommandResult HandleCommand(
+                string commandId,
+                IReadOnlyDictionary<string, SimulatorValue> args)
+                => throw new NotSupportedException(
+                    "Commands are not tested in this lifecycle runtime test model.");
         }
     }
 }

@@ -34,4 +34,8 @@ public interface ISimulationRuntime
         SimulatorInstance updated,
         LifecycleOperation operation,
         CancellationToken cancellationToken = default);
+
+    void ApplyUnderLock(
+        SimulatorInstance updated,
+        LifecycleOperation operation);
 }

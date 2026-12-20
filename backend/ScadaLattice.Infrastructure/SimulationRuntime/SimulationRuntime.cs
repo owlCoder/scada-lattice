@@ -59,20 +59,39 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
         {
             ArgumentNullException.ThrowIfNull(updated);
 
-            cancellationToken.ThrowIfCancellationRequested();
+            var key = (updated.ProjectId, updated.Id);
 
-            var execution = GetOrCreate(updated.ProjectId, updated.Id);
+            if (!_executions.TryGetValue(key, out var execution))
+            {
+                throw new DependencyUnavailableException();
+            }
 
-            await execution.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await execution.Gate.WaitAsync(cancellationToken);
+
             try
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 ApplyCore(execution, updated, operation);
             }
             finally
             {
                 execution.Gate.Release();
             }
+        }
+
+        public void ApplyUnderLock(
+            SimulatorInstance updated,
+            LifecycleOperation operation)
+        {
+            ArgumentNullException.ThrowIfNull(updated);
+
+            var key = (updated.ProjectId, updated.Id);
+
+            if (!_executions.TryGetValue(key, out var execution))
+            {
+                throw new DependencyUnavailableException();
+            }
+
+            ApplyCore(execution, updated, operation);
         }
 
 
