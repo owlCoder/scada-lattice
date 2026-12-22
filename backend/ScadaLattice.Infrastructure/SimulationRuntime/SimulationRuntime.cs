@@ -4,6 +4,7 @@ using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Simulators.Sdk;
 using System;
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -16,11 +17,12 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
         private readonly ConcurrentDictionary<(Guid ProjectId, Guid InstanceId), InstanceExecution> _executions = new();
         private readonly IReadOnlyDictionary<string, ISimulatorModelFactory> _factoriesByDefinitionId;
         private readonly ILifecycleInstanceStore _store;
+        private readonly ILogger<SimulationRuntime> _logger;
 
-        public SimulationRuntime(IEnumerable<ISimulatorModelFactory> factories, ILifecycleInstanceStore store)
+        public SimulationRuntime(IEnumerable<ISimulatorModelFactory> factories, ILifecycleInstanceStore store, ILogger<SimulationRuntime> logger)
         {
             ArgumentNullException.ThrowIfNull(factories);
-
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _factoriesByDefinitionId = factories.ToDictionary(
                 f => f.Manifest.DefinitionId,
@@ -44,33 +46,6 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
             try
             {
                 return await work(cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                execution.Gate.Release();
-            }
-        }
-
-
-        public async Task ApplyAsync(
-            SimulatorInstance updated,
-            LifecycleOperation operation,
-            CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(updated);
-
-            var key = (updated.ProjectId, updated.Id);
-
-            if (!_executions.TryGetValue(key, out var execution))
-            {
-                throw new DependencyUnavailableException();
-            }
-
-            await execution.Gate.WaitAsync(cancellationToken);
-
-            try
-            {
-                ApplyCore(execution, updated, operation);
             }
             finally
             {
@@ -238,6 +213,15 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
                     CancellationToken.None).ConfigureAwait(false))
                 {
                     execution.IsTickingEnabled = false;
+
+                    _logger.LogWarning(
+                        "Simulation tick stopped because instance state update failed. " +
+                        "ProjectId: {ProjectId}, InstanceId: {InstanceId}, " +
+                        "StateVersion: {StateVersion}",
+                        projectId,
+                        instanceId,
+                        current.StateVersion);
+
                     return null;
                 }
 

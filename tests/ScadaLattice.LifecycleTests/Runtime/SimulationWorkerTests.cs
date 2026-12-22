@@ -1,4 +1,5 @@
 ﻿
+using Microsoft.Extensions.Logging.Abstractions;
 using ScadaLattice.Application.Simulators.Lifecycle;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Infrastructure.SimulationRuntime;
@@ -22,7 +23,7 @@ public sealed class SimulationWorkerTests
         var factory = new CountingModelFactory("tank-model");
         var store = new TestLifecycleInstanceStore();
         var publisher = new TestTelemetryPublisher();
-        var runtime = new SimulationRuntime([factory], store);
+        var runtime = new SimulationRuntime([factory], store, NullLogger<SimulationRuntime>.Instance);
 
         var initial = SimulatorInstance.CreateReady(
             instanceId,
@@ -94,7 +95,7 @@ public sealed class SimulationWorkerTests
 
         var factory = new CountingModelFactory("tank-model");
         var store = new TestLifecycleInstanceStore();
-        var runtime = new SimulationRuntime([factory], store);
+        var runtime = new SimulationRuntime([factory], store, NullLogger<SimulationRuntime>.Instance);
 
         using var httpRequestCts = new CancellationTokenSource();
 

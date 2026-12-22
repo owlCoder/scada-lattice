@@ -211,25 +211,6 @@ internal sealed class RuntimeFake : ISimulationRuntime
         }
     }
 
-    public async Task ApplyAsync(
-    SimulatorInstance updated,
-    LifecycleOperation operation,
-    CancellationToken cancellationToken = default)
-    {
-        var instanceGate = GetInstanceGate(updated.ProjectId, updated.Id);
-
-        await instanceGate.WaitAsync(cancellationToken);
-
-        try
-        {
-            ApplyCore(updated, operation);
-        }
-        finally
-        {
-            instanceGate.Release();
-        }
-    }
-
     public void ApplyUnderLock(
         SimulatorInstance updated,
         LifecycleOperation operation)

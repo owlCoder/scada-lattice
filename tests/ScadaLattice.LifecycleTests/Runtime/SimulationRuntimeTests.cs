@@ -1,4 +1,5 @@
 ﻿
+using Microsoft.Extensions.Logging.Abstractions;
 using ScadaLattice.Application.Simulators.Lifecycle;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Infrastructure.SimulationRuntime;
@@ -28,7 +29,7 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 outflowM3PerSec: 0.05);
 
             var store = new TestLifecycleInstanceStore();
-            var runtime = new SimulationRuntime([factory], store);
+            var runtime = new SimulationRuntime([factory], store, NullLogger<SimulationRuntime>.Instance);
 
             var parameters = new Dictionary<string, double>
             {
@@ -167,7 +168,7 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 "tank-model", 10.0, 4.0, 0.1, 0.05);
 
             var store = new TestLifecycleInstanceStore();
-            var runtime = new SimulationRuntime([factory], store);
+            var runtime = new SimulationRuntime([factory], store, NullLogger<SimulationRuntime>.Instance);
 
             var initial = SimulatorInstance.CreateReady(
                 instanceId,
@@ -217,7 +218,8 @@ namespace ScadaLattice.LifecycleTests.Runtime
 
             var runtime = new SimulationRuntime(
                 [faultyFactory, healthyFactory],
-                store);
+                store,
+                NullLogger<SimulationRuntime>.Instance);
 
             var faultyInitial = SimulatorInstance.CreateReady(
                 faultyId,

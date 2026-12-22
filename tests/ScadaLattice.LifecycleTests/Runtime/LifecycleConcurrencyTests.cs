@@ -5,6 +5,7 @@ using ScadaLattice.Infrastructure.SimulationRuntime;
 using ScadaLattice.Simulators.Sdk;
 using System;
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,7 +24,8 @@ public sealed class LifecycleConcurrencyTests
 
         var runtime = new SimulationRuntime(
             Array.Empty<ISimulatorModelFactory>(),
-            store);
+            store,
+            NullLogger<SimulationRuntime>.Instance);
 
         var activeOperations = 0;
         var maxConcurrentOperations = 0;
@@ -79,7 +81,8 @@ public sealed class LifecycleConcurrencyTests
 
         var runtime = new SimulationRuntime(
             new[] { factory },
-            store);
+            store,
+            NullLogger<SimulationRuntime>.Instance);
 
         var running = SimulatorInstance.CreateReady(
             instanceId,
