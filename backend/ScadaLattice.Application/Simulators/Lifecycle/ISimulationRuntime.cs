@@ -24,14 +24,12 @@ public interface ISimulationRuntime
         Func<CancellationToken, Task<T>> work,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Applies a lifecycle change to the live model: start or resume ticking, pause, stop, or
-    /// re-initialize the model from its initial parameters on reset. Called while the instance gate
-    /// is held. Throws <c>DependencyUnavailableException</c> when the runtime cannot apply the change;
-    /// in that case the model must be left as it was.
+    ///<summary>
+    /// Applies a lifecycle change to the live model.
+    /// Must be called while the instance gate is held (inside RunExclusiveAsync).
+    /// Throws DependencyUnavailableException and leaves the model unchanged on failure.
     /// </summary>
-    Task ApplyAsync(
+    void ApplyUnderLock(
         SimulatorInstance updated,
-        LifecycleOperation operation,
-        CancellationToken cancellationToken = default);
+        LifecycleOperation operation);
 }

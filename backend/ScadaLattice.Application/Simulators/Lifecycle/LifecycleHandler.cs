@@ -113,7 +113,7 @@ public sealed class LifecycleHandler : ILifecycleHandler
 
         try
         {
-            await _runtime.ApplyAsync(next, operation, CancellationToken.None);
+            _runtime.ApplyUnderLock(next, operation);
         }
         catch (Exception exception)
         {

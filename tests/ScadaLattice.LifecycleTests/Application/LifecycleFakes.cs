@@ -193,16 +193,12 @@ internal sealed class RuntimeFake : ISimulationRuntime
         Func<CancellationToken, Task<T>> work,
         CancellationToken cancellationToken = default)
     {
-        SemaphoreSlim instanceGate;
         lock (_gate)
         {
             ExclusiveCalls++;
-            if (!_instanceGates.TryGetValue((projectId, instanceId), out instanceGate!))
-            {
-                instanceGate = new SemaphoreSlim(1, 1);
-                _instanceGates[(projectId, instanceId)] = instanceGate;
-            }
         }
+
+        var instanceGate = GetInstanceGate(projectId, instanceId);
 
         await instanceGate.WaitAsync(cancellationToken);
         try
@@ -215,21 +211,39 @@ internal sealed class RuntimeFake : ISimulationRuntime
         }
     }
 
-    public Task ApplyAsync(
+    public void ApplyUnderLock(
         SimulatorInstance updated,
-        LifecycleOperation operation,
-        CancellationToken cancellationToken = default)
+        LifecycleOperation operation)
+    {
+        ApplyCore(updated, operation);
+    }
+
+    private void ApplyCore(
+        SimulatorInstance updated,
+        LifecycleOperation operation)
     {
         if (ApplyFailure is not null)
         {
-            return Task.FromException(ApplyFailure);
+            throw ApplyFailure;
         }
 
         lock (_gate)
         {
             _applied.Add((updated.Id, operation));
         }
+    }
 
-        return Task.CompletedTask;
+    private SemaphoreSlim GetInstanceGate(Guid projectId, Guid instanceId)
+    {
+        lock (_gate)
+        {
+            if (!_instanceGates.TryGetValue((projectId, instanceId), out var instanceGate))
+            {
+                instanceGate = new SemaphoreSlim(1, 1);
+                _instanceGates[(projectId, instanceId)] = instanceGate;
+            }
+
+            return instanceGate;
+        }
     }
 }
