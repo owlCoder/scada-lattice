@@ -17,13 +17,22 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
         private readonly ConcurrentDictionary<(Guid ProjectId, Guid InstanceId), InstanceExecution> _executions = new();
         private readonly IReadOnlyDictionary<string, ISimulatorModelFactory> _factoriesByDefinitionId;
         private readonly ILifecycleInstanceStore _store;
+        private readonly ILifecycleAuditPort _audit;
+        private readonly TimeProvider _timeProvider;
         private readonly ILogger<SimulationRuntime> _logger;
 
-        public SimulationRuntime(IEnumerable<ISimulatorModelFactory> factories, ILifecycleInstanceStore store, ILogger<SimulationRuntime> logger)
+        public SimulationRuntime(
+            IEnumerable<ISimulatorModelFactory> factories,
+            ILifecycleInstanceStore store,
+            ILifecycleAuditPort audit,
+            TimeProvider timeProvider,
+            ILogger<SimulationRuntime> logger)
         {
             ArgumentNullException.ThrowIfNull(factories);
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _store = store ?? throw new ArgumentNullException(nameof(store));
+            _audit = audit ?? throw new ArgumentNullException(nameof(audit));
+            _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
             _factoriesByDefinitionId = factories.ToDictionary(
                 f => f.Manifest.DefinitionId,
                 f => f,
@@ -187,10 +196,16 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
                 {
                     samples = execution.Model.Step(dtSeconds);
                 }
-                catch (Exception)
+                catch (Exception modelFault)
                 {
                     execution.HasFaulted = true;
                     execution.IsTickingEnabled = false;
+
+                    _logger.LogError(
+                        modelFault,
+                        "Simulation model step failed. ProjectId: {ProjectId}, InstanceId: {InstanceId}",
+                        projectId,
+                        instanceId);
 
                     var failed = current.MarkError(current.StateVersion);
 
@@ -200,6 +215,18 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
                         CancellationToken.None).ConfigureAwait(false))
                     {
                         execution.LatestInstance = failed;
+
+                        // Only a stored state change is audited: Running -> Error.
+                        await WriteModelFaultAuditAsync(current, failed).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        _logger.LogWarning(
+                            "Instance could not be marked as Error after a model fault. " +
+                            "ProjectId: {ProjectId}, InstanceId: {InstanceId}, StateVersion: {StateVersion}",
+                            projectId,
+                            instanceId,
+                            current.StateVersion);
                     }
 
                     return null;
@@ -243,6 +270,46 @@ namespace ScadaLattice.Infrastructure.SimulationRuntime
             }
         }
 
+
+        /// <summary>
+        /// Records the Running -> Error transition caused by a model fault. The event has no actor
+        /// (the system raised it), no request correlation (a tick has no HTTP request) and only the
+        /// reason code: the exception text never reaches the audit. An audit failure is logged and
+        /// does not stop the worker; the instance is already stored as Error.
+        /// </summary>
+        private async Task WriteModelFaultAuditAsync(SimulatorInstance previous, SimulatorInstance failed)
+        {
+            try
+            {
+                await _audit.WriteAsync(
+                    new LifecycleAuditEvent(
+                        EventId: Guid.NewGuid(),
+                        OccurredAt: _timeProvider.GetUtcNow(),
+                        ActorId: null,
+                        ProjectId: failed.ProjectId,
+                        InstanceId: failed.Id,
+                        Action: LifecycleAuditActions.Error,
+                        Outcome: LifecycleAuditOutcomes.Failed,
+                        Reason: LifecycleAuditReasons.ModelFault,
+                        CorrelationId: Guid.NewGuid().ToString("N"),
+                        PreviousState: StateName(previous.State),
+                        NewState: StateName(failed.State),
+                        PreviousStateVersion: previous.StateVersion,
+                        NewStateVersion: failed.StateVersion),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception auditFailure)
+            {
+                _logger.LogError(
+                    auditFailure,
+                    "Audit of a model fault failed. ProjectId: {ProjectId}, InstanceId: {InstanceId}",
+                    failed.ProjectId,
+                    failed.Id);
+            }
+        }
+
+        /// <summary>State names as the REST contract and the lifecycle audit show them, e.g. RUNNING.</summary>
+        private static string StateName(InstanceState state) => state.ToString().ToUpperInvariant();
 
         private InstanceExecution GetOrCreate(Guid projectId, Guid instanceId)
             => _executions.GetOrAdd((projectId, instanceId), key => new InstanceExecution(key.ProjectId, key.InstanceId));

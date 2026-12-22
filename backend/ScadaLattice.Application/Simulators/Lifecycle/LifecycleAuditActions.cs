@@ -15,6 +15,12 @@ public static class LifecycleAuditActions
     public const string Reset = "instance.reset";
 
     /// <summary>
+    /// The runtime moved a running instance to Error because its model failed during a simulation
+    /// step. Raised by the system, not by a caller, so the event has no actor.
+    /// </summary>
+    public const string Error = "instance.error";
+
+    /// <summary>
     /// Returns the audit action for a lifecycle operation.
     /// </summary>
     public static string For(LifecycleOperation operation) => operation switch
@@ -43,4 +49,13 @@ public static class LifecycleAuditOutcomes
 
     /// <summary>The operation was rejected or could not be completed (404/409/503).</summary>
     public const string Failed = "FAILED";
+}
+
+/// <summary>
+/// Lifecycle audit reasons that have no matching application exception code.
+/// </summary>
+public static class LifecycleAuditReasons
+{
+    /// <summary>The simulator model threw during a simulation step (see <see cref="LifecycleAuditActions.Error"/>).</summary>
+    public const string ModelFault = "MODEL_FAULT";
 }

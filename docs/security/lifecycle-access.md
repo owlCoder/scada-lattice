@@ -110,6 +110,9 @@ Pravilo za čitaoca audita glasi: **`FAILED` sa popunjenim `NewState` znači da 
 | nevažeća verzija | FAILED | `INSTANCE_INVALID` |
 | runtime nedostupan | FAILED | `DEPENDENCY_UNAVAILABLE` |
 | neočekivana greška runtime-a | FAILED | `INTERNAL_ERROR` |
+| model padne tokom simulacionog koraka (akcija `instance.error`) | FAILED | `MODEL_FAULT` |
+
+**Pad modela (`instance.error`).** Kada `Model.Step` baci grešku, runtime prebaci instancu iz `RUNNING` u `ERROR` i upiše jedan događaj: `ActorId` je prazan (događaj je izazvao sistem, ne korisnik), `CorrelationId` je nov (tick nema HTTP zahtev), a stanje i verzija su pre i posle. Događaj se upisuje samo ako je prelaz u `ERROR` zaista sačuvan. Tekst izuzetka ide samo u log, nikad u audit. Ako upis audita ne uspe, greška se loguje, a simulacioni worker nastavlja rad sa ostalim instancama.
 
 Pravila:
 
@@ -140,9 +143,19 @@ Pravila:
 | čitanje van ključa | čitalac koji ne koristi ključ može kratko videti novo stanje pre vraćanja | članovi 3 i 4 |
 | izbor prava za lifecycle | `CommandExecute` (samo operator) | tim, SC-12 |
 
-SC-09 i SC-12 još nisu spojeni na `main`. Do tada handler radi samo sa testnim zamenama portova. Adapteri `Sc12LifecycleAuthorizationAdapter` i `Sc9LifecycleAuditAdapter` dodaju se posle njihovog spajanja. Allow-all autorizacija se ne koristi van razvojnog okruženja.
+Pravi adapteri još nisu na `sc03`: SC-09 adapter za lifecycle audit je na grani SC-09 tima, a SC-12 adapter za prava čeka spajanje SC-12. Do tada postoje razvojne zamene u `backend/ScadaLattice.Infrastructure/Development/`:
 
-Registraciju handlera i stvarnih implementacija portova u `Program.cs` radi član 4 pri integraciji. Do tada lifecycle endpointi u aplikaciji nisu operativni.
+| Klasa | Port | Ponašanje |
+| --- | --- | --- |
+| `DevelopmentLifecycleAuthorizationPort` | `ILifecycleAuthorizationPort` | svakom pozivaocu vraća `Allowed` (allow-all), beleži pozive |
+| `DevelopmentLifecycleAuditPort` | `ILifecycleAuditPort` | događaje čuva samo u memoriji procesa; gube se pri gašenju |
+
+Pravila registracije:
+
+- **Samo u Development okruženju.** Allow-all autorizacija van njega bi svakom prijavljenom korisniku dala pravo na Start, Stop i Reset, a audit bi se gubio.
+- **`TryAddSingleton`**, da pravi SC-09 i SC-12 adapteri registrovani pre njih ostanu na snazi.
+
+Registraciju handlera, runtime-a, store-a i ovih zamena radi član 4 (Jelena) pri integraciji. Do tada lifecycle endpointi u aplikaciji nisu operativni.
 
 ## Testovi
 
