@@ -12,8 +12,9 @@ Ovaj deo ne računa fiziku (to radi model iz SC-02), ne određuje kvalitet očit
 | memorijska implementacija uslovnog upisa | `backend/ScadaLattice.Infrastructure/SimulatorRegistry/InMemorySimulatorInstanceRepository.cs` |
 | skladište za lifecycle handler | `backend/ScadaLattice.Infrastructure/SimulatorRegistry/LifecycleInstanceStore.cs` |
 | rezultat koraka i port za predaju | `backend/ScadaLattice.Application/Simulators/Lifecycle/SimulationStepOutput.cs`, `ITelemetryPublisher.cs` |
+| memorijski publisher (razvoj i testovi) | `backend/ScadaLattice.Infrastructure/SimulationTelemetry/InMemoryTelemetryPublisher.cs` |
 | šema i primer poruke koraka | `contracts/telemetry/` |
-| testovi | `tests/ScadaLattice.LifecycleTests/Repository/` |
+| testovi | `tests/ScadaLattice.LifecycleTests/Repository/`, `tests/ScadaLattice.LifecycleTests/Telemetry/` |
 
 ## Jedno skladište instanci
 
