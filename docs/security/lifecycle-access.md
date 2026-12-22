@@ -110,6 +110,9 @@ Pravilo za čitaoca audita glasi: **`FAILED` sa popunjenim `NewState` znači da 
 | nevažeća verzija | FAILED | `INSTANCE_INVALID` |
 | runtime nedostupan | FAILED | `DEPENDENCY_UNAVAILABLE` |
 | neočekivana greška runtime-a | FAILED | `INTERNAL_ERROR` |
+| model padne tokom simulacionog koraka (akcija `instance.error`) | FAILED | `MODEL_FAULT` |
+
+**Pad modela (`instance.error`).** Kada `Model.Step` baci grešku, runtime prebaci instancu iz `RUNNING` u `ERROR` i upiše jedan događaj: `ActorId` je prazan (događaj je izazvao sistem, ne korisnik), `CorrelationId` je nov (tick nema HTTP zahtev), a stanje i verzija su pre i posle. Događaj se upisuje samo ako je prelaz u `ERROR` zaista sačuvan. Tekst izuzetka ide samo u log, nikad u audit. Ako upis audita ne uspe, greška se loguje, a simulacioni worker nastavlja rad sa ostalim instancama.
 
 Pravila:
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ScadaLattice.Application.Simulators.Lifecycle;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Infrastructure.SimulationRuntime;
+using ScadaLattice.LifecycleTests.Application;
 using ScadaLattice.Simulators.Sdk;
 using System;
 using System.Collections.Concurrent;
@@ -29,7 +30,7 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 outflowM3PerSec: 0.05);
 
             var store = new TestLifecycleInstanceStore();
-            var runtime = new SimulationRuntime([factory], store, NullLogger<SimulationRuntime>.Instance);
+            var runtime = new SimulationRuntime([factory], store, new AuditStub(), new FixedTimeProvider(), NullLogger<SimulationRuntime>.Instance);
 
             var parameters = new Dictionary<string, double>
             {
@@ -168,7 +169,7 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 "tank-model", 10.0, 4.0, 0.1, 0.05);
 
             var store = new TestLifecycleInstanceStore();
-            var runtime = new SimulationRuntime([factory], store, NullLogger<SimulationRuntime>.Instance);
+            var runtime = new SimulationRuntime([factory], store, new AuditStub(), new FixedTimeProvider(), NullLogger<SimulationRuntime>.Instance);
 
             var initial = SimulatorInstance.CreateReady(
                 instanceId,
@@ -219,6 +220,8 @@ namespace ScadaLattice.LifecycleTests.Runtime
             var runtime = new SimulationRuntime(
                 [faultyFactory, healthyFactory],
                 store,
+                new AuditStub(),
+                new FixedTimeProvider(),
                 NullLogger<SimulationRuntime>.Instance);
 
             var faultyInitial = SimulatorInstance.CreateReady(
@@ -262,6 +265,88 @@ namespace ScadaLattice.LifecycleTests.Runtime
                 projectId, healthyId, dtSeconds: 1.0));
 
             Assert.Equal(1, healthyFactory.LatestModel!.StepCalls);
+        }
+
+        [Fact]
+        public async Task ModelFault_WritesOneInstanceErrorAudit_WithoutExceptionDetails()
+        {
+            var projectId = Guid.NewGuid();
+            var instanceId = Guid.NewGuid();
+            var store = new TestLifecycleInstanceStore();
+            var audit = new AuditStub();
+            var time = new FixedTimeProvider();
+            var runtime = new SimulationRuntime(
+                [new FaultingModelFactory("faulty-model", throwOnStep: true)],
+                store,
+                audit,
+                time,
+                NullLogger<SimulationRuntime>.Instance);
+
+            var running = await StartAsync(runtime, store, projectId, instanceId, "faulty-model");
+
+            Assert.Null(await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0));
+
+            var stored = await store.GetAsync(projectId, instanceId);
+            Assert.Equal(InstanceState.Error, stored!.State);
+
+            var auditEvent = Assert.Single(audit.Events);
+            Assert.Equal(LifecycleAuditActions.Error, auditEvent.Action);
+            Assert.Matches(@"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$", auditEvent.Action);
+            Assert.Equal(LifecycleAuditOutcomes.Failed, auditEvent.Outcome);
+            Assert.Equal(LifecycleAuditReasons.ModelFault, auditEvent.Reason);
+            Assert.Null(auditEvent.ActorId);
+            Assert.Equal(projectId, auditEvent.ProjectId);
+            Assert.Equal(instanceId, auditEvent.InstanceId);
+            Assert.False(string.IsNullOrWhiteSpace(auditEvent.CorrelationId));
+            Assert.Equal(time.Now, auditEvent.OccurredAt);
+            Assert.Equal("RUNNING", auditEvent.PreviousState);
+            Assert.Equal("ERROR", auditEvent.NewState);
+            Assert.Equal(running.StateVersion, auditEvent.PreviousStateVersion);
+            Assert.Equal(stored.StateVersion, auditEvent.NewStateVersion);
+            Assert.DoesNotContain("Simulated model error", auditEvent.Reason);
+            Assert.False(audit.ReceivedCancellableToken);
+        }
+
+        [Fact]
+        public async Task ModelFault_WhenAuditFails_TickDoesNotThrow_AndInstanceStaysInError()
+        {
+            var projectId = Guid.NewGuid();
+            var instanceId = Guid.NewGuid();
+            var store = new TestLifecycleInstanceStore();
+            var audit = new AuditStub { Failure = new InvalidOperationException("audit store down") };
+            var runtime = new SimulationRuntime(
+                [new FaultingModelFactory("faulty-model", throwOnStep: true)],
+                store,
+                audit,
+                new FixedTimeProvider(),
+                NullLogger<SimulationRuntime>.Instance);
+
+            await StartAsync(runtime, store, projectId, instanceId, "faulty-model");
+
+            Assert.Null(await runtime.ExecuteTickAsync(projectId, instanceId, dtSeconds: 1.0));
+
+            var stored = await store.GetAsync(projectId, instanceId);
+            Assert.Equal(InstanceState.Error, stored!.State);
+            Assert.Empty(audit.Events);
+        }
+
+        // Seeds a Ready instance, stores it as Running and applies Start to the runtime.
+        private static async Task<SimulatorInstance> StartAsync(
+            SimulationRuntime runtime,
+            TestLifecycleInstanceStore store,
+            Guid projectId,
+            Guid instanceId,
+            string definitionId)
+        {
+            var ready = SimulatorInstance.CreateReady(
+                instanceId, projectId, definitionId, "instance", new Dictionary<string, double>());
+            store.Seed(ready);
+
+            var running = ready.Start(1);
+            Assert.True(await store.TryUpdateAsync(running, expectedStateVersion: 1));
+            await ApplyUnderLockAsync(runtime, projectId, instanceId, running, LifecycleOperation.Start);
+
+            return running;
         }
 
         // Executes a lifecycle operation while the instance gate is already held.
