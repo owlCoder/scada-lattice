@@ -43,7 +43,7 @@ Port, obe implementacije i `AuditEvent` nemaju operaciju izmene ni brisanja. `Au
 
 | Kategorija | Radnje | Izvor |
 |---|---|---|
-| SECURITY | `auth.login` (neuspeli pokušaji, opciono), `user.role.assign` | autentifikacija, SC-12 |
+| SECURITY | `auth.login` (neuspeli pokušaji, opciono), `user.role.assign`, `user.member.remove` | autentifikacija, SC-12 |
 | CONFIGURATION | `project.create`, `project.copy`, `project.import`, `project.export` | SC-01 |
 | CONFIGURATION | `instance.create` | SC-02 |
 | CONFIGURATION | `screen.save`, `screen.publish` | SC-05 |
