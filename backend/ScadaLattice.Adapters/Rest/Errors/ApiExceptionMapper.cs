@@ -1,7 +1,10 @@
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Domain.Project;
+using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Domain.Tags;
+using ScadaLattice.Domain.Audit;
+using ScadaLattice.Domain.Datasets;
 
 namespace ScadaLattice.Adapters.Rest.Errors;
 
@@ -100,6 +103,43 @@ public static class ApiExceptionMapper
 
             ImportTooLargeException tooLarge => ImportTooLarge(correlationId, tooLarge.MaxBytes),
 
+            InvalidInstanceException invalidInstance => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                "The simulator instance request is invalid.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = invalidInstance.Code,
+                    ["field"] = invalidInstance.Field,
+                    [invalidInstance.Field] = new[] { invalidInstance.Message }
+                }),
+
+            DuplicateInstanceNameException duplicateInstance => Error(
+                StatusCodes.Status409Conflict, "CONFLICT",
+                "The project already has an instance with this name.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = duplicateInstance.Code,
+                    ["name"] = new[] { "The project already has an instance with this name." }
+                }),
+
+            SimulatorInstanceNotFoundException instanceNotFound => Error(
+                StatusCodes.Status404NotFound, "NOT_FOUND",
+                "Simulator instance was not found.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = instanceNotFound.Code }),
+
+            UnsupportedSimulatorSchemaVersionException unsupportedSimulatorSchema => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The schema version is not supported.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = unsupportedSimulatorSchema.Code,
+                    ["supportedVersions"] = new[] { unsupportedSimulatorSchema.SupportedVersion }
+                }),
+
+            SimulatorException simulatorError => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The operation violates a simulator rule.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = simulatorError.Code }),
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
                 ImportTooLarge(correlationId, maxBytes: null),
 
@@ -112,6 +152,73 @@ public static class ApiExceptionMapper
                 StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
                 "The operation violates a tag rule.", correlationId,
                 new Dictionary<string, object?> { ["domainCode"] = tagError.Code }),
+
+            // The message names the filter and its rule. It never repeats the submitted value.
+            InvalidAuditQueryException invalidAuditQuery => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                invalidAuditQuery.Message, correlationId,
+                new Dictionary<string, object?> { ["reasonCode"] = invalidAuditQuery.Code }),
+
+            // SC-11. A request that is malformed is 400; a file or mapping that breaks a dataset rule is 422.
+            InvalidDatasetRequestException invalidDataset => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                invalidDataset.Message, correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["reasonCode"] = invalidDataset.Code,
+                    ["field"] = invalidDataset.Field,
+                    [invalidDataset.Field] = new[] { invalidDataset.Message }
+                }),
+
+            DatasetNotFoundException datasetNotFound => Error(
+                StatusCodes.Status404NotFound, "NOT_FOUND",
+                "Dataset was not found.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = datasetNotFound.Code }),
+
+            ReplayNotStartedException replayNotStarted => Error(
+                StatusCodes.Status404NotFound, "NOT_FOUND",
+                "The dataset has not been replayed yet.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = replayNotStarted.Code }),
+
+            ReplayStateTransitionException replayState => Error(
+                StatusCodes.Status409Conflict, "CONFLICT",
+                "The replay cannot do this in its current state.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = replayState.Code,
+                    ["state"] = replayState.State.ToString().ToUpperInvariant(),
+                    ["command"] = replayState.Command.ToString().ToUpperInvariant()
+                }),
+
+            DatasetMappingException invalidMapping => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The column mapping does not match the dataset.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = invalidMapping.Code,
+                    ["errors"] = invalidMapping.Errors
+                        .Select(issue => new { code = issue.Code, column = issue.Column, field = issue.Field, message = issue.Message })
+                        .ToArray()
+                }),
+
+            DatasetEmptyException emptyDataset => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The dataset has no valid rows.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = emptyDataset.Code,
+                    // The first issues are enough to see what is wrong; a long file must not make a huge answer.
+                    ["rowIssues"] = emptyDataset.RowIssues
+                        .Take(100)
+                        .Select(issue => new { rowNumber = issue.RowNumber, column = issue.Column, message = issue.Message })
+                        .ToArray(),
+                    ["rowIssueCount"] = emptyDataset.RowIssues.Count
+                }),
+
+            DatasetException datasetError => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                datasetError.Message, correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = datasetError.Code }),
 
             BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",

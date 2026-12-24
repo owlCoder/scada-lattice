@@ -18,4 +18,6 @@ public interface ISimulatorInstanceRepository
     Task<IReadOnlyList<SimulatorInstance>> ListAsync(Guid projectId, CancellationToken cancellationToken = default);
 
     Task<bool> ExistsByNameAsync(Guid projectId, string name, CancellationToken cancellationToken = default);
+    /// <summary>Removes the instance and returns true, or returns false when the project has no such instance.</summary>
+    Task<bool> RemoveAsync(Guid projectId, Guid instanceId, CancellationToken cancellationToken = default);
 }

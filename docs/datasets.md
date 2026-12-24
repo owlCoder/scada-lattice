@@ -106,7 +106,7 @@ Neuspešan uvoz baca izuzetak sa kodom:
 | `DATASET_EMPTY` | `DatasetEmptyException` | nijedan red nije ispravan; `RowIssues` kaže zašto |
 | `DATASET_ALREADY_EXISTS` | `DuplicateDatasetException` | skup sa istim ID-jem već postoji |
 
-`ApiExceptionMapper` još ne zna za `DatasetException`. Kada se doda REST endpoint za uvoz, ove greške treba mapirati na 422, sa kodom i listom problema, kao `TagException` i `ImportFormatException`.
+`ApiExceptionMapper` ove greške vraća kao 422 sa kodom i listom problema (vidi [REST API](#rest-api)).
 
 ## Registracija servisa
 
@@ -194,7 +194,52 @@ Kad je zadat `staleAfter`, a nijedan red ne donese novu vrednost taga duže od t
 - `IDatasetRowReader.ReadRows` čita redove jedan po jedan. Reprodukcija čuva samo redove svog segmenta i prestaje da čita na prvom redu posle kraja segmenta. Uvoz i dalje koristi `Read`, jer mu trebaju svi redovi i problemi. Oba načina prolaze kroz isti `CsvCursor`, pa se red ocenjuje po istim pravilima.
 - `Tick` i komande mogu da stižu iz različitih niti, na primer pozadinski servis i API zahtevi, pa svi uzimaju isti `lock`. `State` i `CursorRow` se čitaju bez njega, kao trenutni snimak.
 
-**Još nije urađeno:** `DatasetReplay` nije registrovan u DI i nema REST endpoint. Jedini prijemnik je test lista (`RecordingReadingSink`). Prijemnik koji prosleđuje očitavanja telemetriji i istoriji dolazi sa SC-04 i SC-07.
+**Još nije urađeno:** aplikacija čuva samo poslednje očitavanje svakog taga (`InMemoryDatasetReadingSink`). Prijemnik koji prosleđuje očitavanja telemetriji i istoriji dolazi sa SC-04 i SC-07.
+
+## REST API
+
+Uvoz i reprodukcija su dostupni preko HTTP-a, pa ih frontend može koristiti. Kontroler je `backend/ScadaLattice.Adapters/Rest/Datasets/DatasetsController.cs`. Pristup se proverava kao za simulatore: korisnik mora biti prijavljen (401) i mora videti projekat; tuđi projekat se prijavljuje kao nepostojeći (404).
+
+| Metoda i putanja | Ulaz | Odgovor |
+| --- | --- | --- |
+| `POST /api/v1/datasets/import` | `multipart/form-data`: `projectId`, `file` (CSV, najviše 50 MiB), `mapping` (JSON po `contracts/dataset-mapping/mapping.schema.json`) | 201: `datasetId`, `projectConfigVersion`, `report` |
+| `GET /api/v1/datasets?projectId=` | | 200: skupovi projekta, najstariji prvi |
+| `GET /api/v1/datasets/{datasetId}?projectId=` | | 200: skup sa mapiranjem kolona |
+| `POST /api/v1/datasets/{datasetId}/replay/start` | JSON: `projectId`, `speed` (1, 10 ili 60; podrazumevano 1), `from`, `to` (UTC, opciono), `staleAfterSeconds` (opciono) | 200: stanje reprodukcije |
+| `POST /api/v1/datasets/{datasetId}/replay/pause?projectId=` | | 200: stanje |
+| `POST /api/v1/datasets/{datasetId}/replay/resume?projectId=` | | 200: stanje |
+| `POST /api/v1/datasets/{datasetId}/replay/stop?projectId=` | | 200: stanje |
+| `POST /api/v1/datasets/{datasetId}/replay/reset?projectId=` | | 200: stanje |
+| `GET /api/v1/datasets/{datasetId}/replay?projectId=` | | 200: stanje i poslednje očitavanje svakog taga |
+
+Stanje reprodukcije: `state` (`READY`, `RUNNING`, `PAUSED`, `STOPPED`, `FINISHED`), `speed`, `from`, `to`, `cursorRow` i `latestReadings` (`tagKey`, `value`, `quality`, `sequence`, `simulatedAtSeconds`, `receivedAt`).
+
+- `start` uvek otvara novu reprodukciju sa zadatom brzinom i segmentom. Zaustavljena, završena ili resetovana reprodukcija može ponovo da se pokrene; reprodukcija koja radi ili je pauzirana mora prvo da se zaustavi (409).
+- Bez `from` i `to` pušta se ceo skup. Granica koja nedostaje je prvi, odnosno poslednji red skupa.
+- Reprodukcije drži `DatasetReplayService` (jedna po skupu), a `DatasetReplayTicker` (pozadinski servis) ih „otkucava“ svakih 100 ms. Interval utiče samo na to koliko brzo red izađe, ne i na to koji redovi izlaze.
+- Sve je u memoriji, kao repozitorijum skupova i registar tagova, pa je registrovano samo u InMemory grani `Program.cs` (`AddDatasetApi`). Fajlovi se čuvaju u `Datasets:StorageRoot`, podrazumevano `data/datasets` pored API projekta.
+
+Greške:
+
+| Status | `code` | Kod u `details` | Kada |
+| --- | --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | `reasonCode: DATASET_REQUEST_INVALID`, `field` | nema fajla, mapiranje nije ispravan JSON ili nije verzija 1.0, nepoznata brzina, segment se završava pre početka |
+| 404 | `NOT_FOUND` | `domainCode: DATASET_NOT_FOUND` | skup ne postoji ili pripada drugom projektu |
+| 404 | `NOT_FOUND` | `domainCode: REPLAY_NOT_STARTED` | komanda ili stanje za skup koji nikad nije pokrenut |
+| 409 | `CONFLICT` | `domainCode: REPLAY_STATE_INVALID`, `state`, `command` | komanda koju trenutno stanje ne dozvoljava |
+| 413 | `VALIDATION_ERROR` | | zahtev je veći od dozvoljenog |
+| 422 | `DOMAIN_RULE` | `domainCode: DATASET_MAPPING_INVALID`, `errors` | mapiranje ne odgovara zaglavlju fajla |
+| 422 | `DOMAIN_RULE` | `domainCode: DATASET_EMPTY`, `rowIssues` (prvih 100), `rowIssueCount` | nijedan red nije ispravan |
+| 422 | `DOMAIN_RULE` | `domainCode: DATASET_FORMAT_INVALID` | nema zaglavlja, dve kolone sa istim imenom |
+
+Primer uvoza iz komandne linije. Kao i za simulatore, korisnika daje autentifikacija iz SC-12; dok ona nije povezana, zahtev bez identiteta dobija 401.
+
+```bash
+curl -X POST http://localhost:5000/api/v1/datasets/import \
+  -F projectId=<projectId> \
+  -F file=@tests/ScadaLattice.DatasetTests/TestData/valid.csv \
+  -F mapping=@contracts/dataset-mapping/examples/mapping.valid.json
+```
 
 ## HAI segment za testove
 
@@ -242,3 +287,7 @@ Ceo `.sln` traži PostgreSQL zbog `ScadaLattice.ProjectTests`; testovi skupova p
 | fajl je isti pre i posle reprodukcije | `TheStoredFile_HasTheSameHashBeforeAndAfterAReplay` |
 | ceo tok, od CSV fajla do očitavanja u prijemniku, na HAI segmentu | `HaiSegment_GoesFromTheCsvFileToTagReadingsInTheSink`: 300 redova × 4 taga, sve `GOOD`, kolona `attack` ne postaje tag |
 | dve reprodukcije istog segmenta daju ista očitavanja (NF-SC-04) | `DatasetReplayTests.TwoReplaysOfOneSegment_PublishTheSameReadings` |
+
+### HTTP testovi
+
+`tests/ScadaLattice.DatasetTests/Http/DatasetsHttpTests.cs` pokreće pravi HTTP host sa istom registracijom kao `Program.cs` i proverava uvoz (forma, mapiranje, izveštaj, greške, pristup) i reprodukciju preko API-ja: ceo skup do `FINISHED` sa istim hešom fajla, prelaze stanja (pauza, nastavak, zaustavljanje, ponovno pokretanje, 409) i greške 400 i 404.

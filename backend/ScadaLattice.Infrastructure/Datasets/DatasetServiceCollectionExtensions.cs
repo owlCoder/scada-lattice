@@ -37,6 +37,27 @@ public static class DatasetServiceCollectionExtensions
         // Scoped, so they also fit a future scoped (database) registry and unit of work.
         services.TryAddScoped<DatasetTagRegistrar>();
         services.TryAddScoped<ImportDatasetHandler>();
+        services.TryAddScoped<DatasetQueries>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers dataset replay (SC-11): one <see cref="DatasetReplayService"/> for the whole application, and the
+    /// in-memory sink that keeps the last reading of every tag. Call <see cref="AddDatasetImport"/> first; the host
+    /// also ticks the service, for example with a background service.
+    /// </summary>
+    /// <remarks>
+    /// The service is a singleton because it holds the running replays, so everything it reads must be a singleton
+    /// too. That is true of the in-memory dataset repository and tag registry, so this belongs to the in-memory
+    /// branch only, next to <see cref="AddInMemoryDatasetRepository"/>.
+    /// </remarks>
+    public static IServiceCollection AddDatasetReplay(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<InMemoryDatasetReadingSink>();
+        services.TryAddSingleton<IDatasetReadingSink>(provider => provider.GetRequiredService<InMemoryDatasetReadingSink>());
+        services.TryAddSingleton<IDatasetReadingView>(provider => provider.GetRequiredService<InMemoryDatasetReadingSink>());
+        services.TryAddSingleton<DatasetReplayService>();
         return services;
     }
 }
