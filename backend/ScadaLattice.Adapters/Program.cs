@@ -1,6 +1,7 @@
 using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
 using ScadaLattice.Adapters.Rest.Correlation;
+using ScadaLattice.Adapters.Rest.Datasets;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Adapters.Rest.Events;
 using ScadaLattice.Adapters.Rest.Projects;
@@ -61,6 +62,11 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     // Project export, import and copy carry instances first and their tags second.
     builder.Services.AddInstancesConfigSection();
     builder.Services.AddTagsConfigSection();
+    // SC-11: datasets and their tags live in memory too, so dataset import and replay are wired here.
+    // Datasets:StorageRoot is the folder for the imported CSV files.
+    var datasetStorageRoot = builder.Configuration["Datasets:StorageRoot"]
+        ?? Path.Combine(builder.Environment.ContentRootPath, "data", "datasets");
+    builder.Services.AddDatasetApi(datasetStorageRoot);
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
 {
