@@ -16,7 +16,7 @@ Ovaj deo ne računa fiziku (to radi model iz SC-02), ne određuje kvalitet očit
 | registracija lifecycle servisa | `backend/ScadaLattice.Infrastructure/SimulationRuntime/SimulationLifecycleServiceCollectionExtensions.cs` |
 | uključivanje u aplikaciju i pokretanje workera | `backend/ScadaLattice.Adapters/Simulation/` |
 | šema i primer poruke koraka | `contracts/telemetry/` |
-| testovi | `tests/ScadaLattice.LifecycleTests/Repository/`, `tests/ScadaLattice.LifecycleTests/Telemetry/`, `tests/ScadaLattice.LifecycleTests/Composition/` |
+| testovi | `tests/ScadaLattice.LifecycleTests/Repository/`, `tests/ScadaLattice.LifecycleTests/Telemetry/`, `tests/ScadaLattice.LifecycleTests/Composition/`, `tests/ScadaLattice.LifecycleTests/EndToEnd/` |
 
 ## Jedno skladište instanci
 
