@@ -5,8 +5,11 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Authentication;
+using ScadaLattice.Domain.AccessControl;
 using ScadaLattice.Infrastructure.Development;
+using ScadaLattice.ProjectTests.Support;
 
 namespace ScadaLattice.ProjectTests.AccessControl;
 
@@ -180,6 +183,20 @@ public sealed class ProjectMembersHttpTests : IDisposable
         }
 
         Assert.Equal("Administrator", (await MembersAsync(A))["sc12-admin"]);
+
+        // Both refusals reach the access-control audit with the domain code as the reason.
+        var audit = (DevelopmentAccessControlAuditPort)_factory.Services.GetRequiredService<IAccessControlAuditPort>();
+        var refused = audit.Events.Where(entry => entry.Reason == LastProjectAdministratorException.ErrorCode).ToList();
+        Assert.Equal([AccessControlAuditActions.UserRoleAssign, AccessControlAuditActions.UserMemberRemove],
+            refused.Select(entry => entry.Action));
+        Assert.All(refused, entry =>
+        {
+            AccessControlAuditRules.AssertValid(entry);
+            Assert.Equal(AccessControlAuditOutcomes.Failed, entry.Outcome);
+            Assert.Equal("sc12-admin", entry.ActorId);
+            Assert.Equal("sc12-admin", entry.ResourceId);
+            Assert.Equal(A, entry.ProjectId);
+        });
 
         using var promote = await AssignAsync("sc12-admin", A, "sc12-engineer", "Administrator");
         using var leaveNow = await RemoveAsync("sc12-admin", A, "sc12-admin");
