@@ -36,6 +36,11 @@ public sealed class EndpointProtectionTests : IDisposable
         ["GET api/v1/projects/{id:guid}/export"] = "ExportProjectHandler: ProjectAction.Read and Export.",
         ["POST api/v1/projects/import"] = "ImportProjectHandler: ProjectAction.Import and Create.",
         ["GET api/v1/projects/{id:guid}/me"] = "GetProjectAccessHandler: membership in the project, else 404.",
+        ["GET api/v1/simulators/definitions"] = "SimulatorAccess.RequireUser: the catalog is not project data, any signed-in user.",
+        ["POST api/v1/simulators/instances"] = "AuditedRegisterInstanceHandler: SimulatorAccess.RequireProjectAsync (ProjectAction.Read).",
+        ["GET api/v1/simulators/instances"] = "SimulatorsController: SimulatorAccess.RequireProjectAsync (ProjectAction.Read).",
+        ["DELETE api/v1/simulators/instances/{instanceId:guid}"] = "AuditedRemoveInstanceHandler: SimulatorAccess.RequireProjectAsync (ProjectAction.Read).",
+        ["GET api/v1/events"] = "SearchAuditEventsHandler: ProjectAction.Read on the projectId query parameter.",
     };
 
     private readonly WebApplicationFactory<Program> _factory = new();

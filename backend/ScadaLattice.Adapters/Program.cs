@@ -3,7 +3,9 @@ using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
 using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
+using ScadaLattice.Adapters.Rest.Events;
 using ScadaLattice.Adapters.Rest.Projects;
+using ScadaLattice.Adapters.Rest.Simulators;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Authentication;
@@ -14,6 +16,11 @@ using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
+using ScadaLattice.Infrastructure.SimulatorRegistry;
+using ScadaLattice.Infrastructure.TagRegistry;
+using ScadaLattice.Infrastructure.AuditRepository;
+using ScadaLattice.Application.Audit;
+using ScadaLattice.Adapters.Audit;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,6 +45,9 @@ builder.Services.AddScoped<ProjectTransferService>();
 builder.Services.AddScoped<IProjectConfigurationCopyPort, ProjectConfigurationCopyService>();
 builder.Services.AddScoped<ExportProjectHandler>();
 builder.Services.AddScoped<ImportProjectHandler>();
+builder.Services.AddScoped<SearchAuditEventsHandler>();
+// SC-09: Audit:Storage (InMemory or Postgres) chooses the audit store, with the same defaults as Projects:Storage.
+builder.Services.AddAuditStorage(builder.Configuration, builder.Environment);
 
 var projectStorage = builder.Configuration["Projects:Storage"]
     ?? (builder.Environment.IsDevelopment() ? "InMemory" : "Postgres");
@@ -50,6 +60,14 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
 
     builder.Services.AddInMemoryProjectRepository();
     builder.Services.AddSingleton<IProjectIdempotencyPort, InMemoryProjectIdempotencyPort>();
+    // SC-02 and SC-04 have in-memory stores only, so they are wired next to the in-memory project store.
+    // With PostgreSQL project storage the simulator operations are not available yet.
+    builder.Services.AddInMemoryTagRegistry();
+    builder.Services.AddInMemorySimulatorRegistry();
+    builder.Services.AddSimulatorApi();
+    // Project export, import and copy carry instances first and their tags second.
+    builder.Services.AddInstancesConfigSection();
+    builder.Services.AddTagsConfigSection();
     builder.Services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
@@ -74,7 +92,6 @@ else
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
-    builder.Services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();
 
     // TryAdd: the SC-09 adapter, when registered earlier, is kept.
     builder.Services.TryAddSingleton<IAccessControlAuditPort, DevelopmentAccessControlAuditPort>();
@@ -96,6 +113,7 @@ builder.Services.AddSwaggerGen(options =>
             + "Names are case-sensitive and unique per owner. Owner and actor come from the authenticated context."
     });
     options.OperationFilter<ProjectOpenApiOperationFilter>();
+    options.OperationFilter<EventsOpenApiOperationFilter>();
 });
 
 var app = builder.Build();
