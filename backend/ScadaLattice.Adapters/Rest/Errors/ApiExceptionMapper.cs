@@ -4,6 +4,7 @@ using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Domain.Tags;
 using ScadaLattice.Domain.Audit;
+using ScadaLattice.Domain.Datasets;
 
 namespace ScadaLattice.Adapters.Rest.Errors;
 
@@ -157,6 +158,67 @@ public static class ApiExceptionMapper
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
                 invalidAuditQuery.Message, correlationId,
                 new Dictionary<string, object?> { ["reasonCode"] = invalidAuditQuery.Code }),
+
+            // SC-11. A request that is malformed is 400; a file or mapping that breaks a dataset rule is 422.
+            InvalidDatasetRequestException invalidDataset => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                invalidDataset.Message, correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["reasonCode"] = invalidDataset.Code,
+                    ["field"] = invalidDataset.Field,
+                    [invalidDataset.Field] = new[] { invalidDataset.Message }
+                }),
+
+            DatasetNotFoundException datasetNotFound => Error(
+                StatusCodes.Status404NotFound, "NOT_FOUND",
+                "Dataset was not found.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = datasetNotFound.Code }),
+
+            ReplayNotStartedException replayNotStarted => Error(
+                StatusCodes.Status404NotFound, "NOT_FOUND",
+                "The dataset has not been replayed yet.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = replayNotStarted.Code }),
+
+            ReplayStateTransitionException replayState => Error(
+                StatusCodes.Status409Conflict, "CONFLICT",
+                "The replay cannot do this in its current state.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = replayState.Code,
+                    ["state"] = replayState.State.ToString().ToUpperInvariant(),
+                    ["command"] = replayState.Command.ToString().ToUpperInvariant()
+                }),
+
+            DatasetMappingException invalidMapping => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The column mapping does not match the dataset.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = invalidMapping.Code,
+                    ["errors"] = invalidMapping.Errors
+                        .Select(issue => new { code = issue.Code, column = issue.Column, field = issue.Field, message = issue.Message })
+                        .ToArray()
+                }),
+
+            DatasetEmptyException emptyDataset => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The dataset has no valid rows.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = emptyDataset.Code,
+                    // The first issues are enough to see what is wrong; a long file must not make a huge answer.
+                    ["rowIssues"] = emptyDataset.RowIssues
+                        .Take(100)
+                        .Select(issue => new { rowNumber = issue.RowNumber, column = issue.Column, message = issue.Message })
+                        .ToArray(),
+                    ["rowIssueCount"] = emptyDataset.RowIssues.Count
+                }),
+
+            DatasetException datasetError => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                datasetError.Message, correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = datasetError.Code }),
 
             BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
