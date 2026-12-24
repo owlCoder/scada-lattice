@@ -13,8 +13,10 @@ Ovaj deo ne računa fiziku (to radi model iz SC-02), ne određuje kvalitet očit
 | skladište za lifecycle handler | `backend/ScadaLattice.Infrastructure/SimulatorRegistry/LifecycleInstanceStore.cs` |
 | rezultat koraka i port za predaju | `backend/ScadaLattice.Application/Simulators/Lifecycle/SimulationStepOutput.cs`, `ITelemetryPublisher.cs` |
 | memorijski publisher (razvoj i testovi) | `backend/ScadaLattice.Infrastructure/SimulationTelemetry/InMemoryTelemetryPublisher.cs` |
+| registracija lifecycle servisa | `backend/ScadaLattice.Infrastructure/SimulationRuntime/SimulationLifecycleServiceCollectionExtensions.cs` |
+| uključivanje u aplikaciju i pokretanje workera | `backend/ScadaLattice.Adapters/Simulation/` |
 | šema i primer poruke koraka | `contracts/telemetry/` |
-| testovi | `tests/ScadaLattice.LifecycleTests/Repository/`, `tests/ScadaLattice.LifecycleTests/Telemetry/` |
+| testovi | `tests/ScadaLattice.LifecycleTests/Repository/`, `tests/ScadaLattice.LifecycleTests/Telemetry/`, `tests/ScadaLattice.LifecycleTests/Composition/` |
 
 ## Jedno skladište instanci
 
@@ -102,6 +104,24 @@ Za SC-07 isti podaci prelaze u `TelemetryBatch.FromStep(projectId, instanceId, s
 | Korak izračunat neposredno pre pauze može da stigne posle odgovora na pauzu | pripada periodu RUNNING; prijem ga razlikuje po `sequence` i `simulatedAtSeconds` |
 | Greška objave se loguje; simulacija se nastavlja, a stanje instance se ne menja | nedostupan prijem ne sme da zaustavi proces ni da promeni lifecycle |
 | Uzorci se ne menjaju, ne dopunjuju i ne filtriraju | kvalitet i mapiranje na tagove pripadaju prijemu |
+
+## Uključivanje u aplikaciju
+
+Lifecycle se uključuje jednom linijom, posle registracije skladišta instanci:
+
+```csharp
+builder.Services.AddInMemorySimulatorRegistry();
+builder.Services.AddSimulatorLifecycle(builder.Configuration, builder.Environment);
+```
+
+| Ključ | Podrazumevano | Značenje |
+| --- | --- | --- |
+| `Simulation:StepSeconds` | `1` | simulirano vreme jednog koraka, u sekundama |
+| `Simulation:TickIntervalMilliseconds` | `1000` | stvarno vreme između dva koraka, u milisekundama |
+
+Vrednost koja nije pozitivan broj zaustavlja pokretanje aplikacije, a poruka greške navodi ključ. Worker se pokreće i zaustavlja zajedno sa aplikacijom.
+
+Privremena autorizacija, koja dozvoljava sve, i memorijski audit lifecycle operacija registruju se samo u okruženju Development. Van njega moraju biti registrovani pravi adapteri; bez adaptera za audit aplikacija ne startuje, a bez adaptera za autorizaciju lifecycle zahtevi ne prolaze.
 
 ## Otvoreno
 
