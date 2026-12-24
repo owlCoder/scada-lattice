@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
 using ScadaLattice.Adapters.Rest.Correlation;
@@ -6,8 +7,11 @@ using ScadaLattice.Adapters.Rest.Events;
 using ScadaLattice.Adapters.Rest.Projects;
 using ScadaLattice.Adapters.Rest.Simulators;
 using ScadaLattice.Application.Abstractions;
+using ScadaLattice.Application.AccessControl;
+using ScadaLattice.Application.Authentication;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Infrastructure.Authentication;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
@@ -26,6 +30,9 @@ builder.Services.AddControllers();
 builder.Services.ConfigureOptions<ConfigureApiBehaviorOptions>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddScadaAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddScoped<ProjectMembershipService>();
+builder.Services.AddScoped<GetProjectAccessHandler>();
 builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -61,6 +68,7 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     // Project export, import and copy carry instances first and their tags second.
     builder.Services.AddInstancesConfigSection();
     builder.Services.AddTagsConfigSection();
+    builder.Services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
 {
@@ -74,6 +82,7 @@ else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnor
 
     builder.Services.AddPostgresProjectRepository(connectionString);
     builder.Services.AddScoped<IProjectIdempotencyPort, PostgresProjectIdempotencyPort>();
+    builder.Services.AddScoped<ICredentialStore, PostgresCredentialStore>();
 }
 else
 {
@@ -83,7 +92,13 @@ else
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
+
+    // TryAdd: the SC-09 adapter, when registered earlier, is kept.
+    builder.Services.TryAddSingleton<IAccessControlAuditPort, DevelopmentAccessControlAuditPort>();
 }
+
+// SC-12: permission policies, sign-in fallback and the real project authorization (after the stubs above).
+builder.Services.AddScadaAuthorization();
 
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
@@ -109,14 +124,34 @@ app.UseStatusCodePages(ApiStatusCodePages.HandleAsync);
 
 if (app.Environment.IsDevelopment())
 {
+    if (app.Configuration.GetValue<bool>("Rbac:SeedDemoData"))
+    {
+        await ProjectAccessDemoSeed.SeedAsync(app.Services);
+
+        // The demo password comes from the environment (Auth__DemoPassword), never from the repository.
+        var demoPassword = app.Configuration["Auth:DemoPassword"];
+        if (string.IsNullOrWhiteSpace(demoPassword))
+        {
+            app.Logger.LogWarning("Auth:DemoPassword is not set. Demo accounts have no password and cannot log in.");
+        }
+        else
+        {
+            await DevelopmentCredentialSeed.SeedAsync(app.Services, demoPassword);
+        }
+    }
+
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
 app.Run();
+
+/// <summary>Lets tests start the real application with WebApplicationFactory.</summary>
+public partial class Program;
