@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\backend\ScadaLattice.Domain\ScadaLattice.Domain.csproj" />
     <ProjectReference Include="..\..\backend\ScadaLattice.Adapters\ScadaLattice.Adapters.csproj" />
+	<ProjectReference Include="..\..\simulators\tank_example\ScadaLattice.Simulators.Tank.csproj" />
   </ItemGroup>
 
 </Project>
