@@ -12,7 +12,11 @@ Oznake statusa: ✅ urađeno i testirano · ⚠️ delimično · ❌ nije urađe
 | --- | --- |
 | uloge, prava, matrica | `backend/ScadaLattice.Domain/AccessControl/` (`RoleType`, `Permission`, `RolePermissions`) |
 | članstvo u projektu | `backend/ScadaLattice.Application/AccessControl/IProjectMembershipRepository.cs`, implementacije u `backend/ScadaLattice.Infrastructure/AccessControl/` |
-| dodela uloge, uklanjanje člana | `backend/ScadaLattice.Application/AccessControl/ProjectMembershipService.cs` |
+| lista članova, dodela uloge, uklanjanje člana | `backend/ScadaLattice.Application/AccessControl/ProjectMembershipService.cs`, `GET`/`PUT`/`DELETE /api/v1/projects/{projectId}/members` (`backend/ScadaLattice.Adapters/Rest/AccessControl/ProjectMembersController.cs`) |
+| odluka „sme li korisnik X pravo P u projektu“ | `backend/ScadaLattice.Application/AccessControl/ProjectAuthorizer.cs` |
+| autorizacija operacija nad projektima (SC-01) | `backend/ScadaLattice.Application/AccessControl/ProjectAuthorizationPort.cs` |
+| autor projekta postaje administrator | `backend/ScadaLattice.Application/AccessControl/ProjectCreatorMembership.cs` |
+| politike `perm:*`, obavezna prijava, 404 za nečlana | `backend/ScadaLattice.Adapters/Rest/Authorization/` |
 | „moja prava u projektu“ | `backend/ScadaLattice.Application/AccessControl/GetProjectAccessHandler.cs`, `GET /api/v1/projects/{id}/me` |
 | prijava i token | `backend/ScadaLattice.Application/Authentication/LoginHandler.cs`, `POST /api/v1/auth/login`, `backend/ScadaLattice.Adapters/Rest/Authentication/` |
 | heširanje lozinki | `backend/ScadaLattice.Infrastructure/Authentication/IdentityPasswordHashing.cs` |
@@ -65,7 +69,21 @@ Napomene:
 
 `GET /api/v1/projects/{id}/me` vraća ulogu i prava samo da bi UI mogao da onemogući dugmiće. Skrivanje dugmeta nije autorizacija; server svaku operaciju mora da proveri sam.
 
-**Važno:** ovaj tok trenutno prolaze samo dodela uloge, uklanjanje člana i `/me`. Operacije nad projektima (pravljenje, čitanje, kopiranje, izvoz, uvoz) koriste `DevelopmentProjectAuthorizationPort`, koji dozvoljava sve. Vidi odeljak 9.
+### Kako se štiti endpoint
+
+- **Prijava je obavezna svuda.** `FallbackPolicy` traži prijavljenog korisnika za svaki endpoint koji nema `[AllowAnonymous]`. Javna je samo prijava (`POST /api/v1/auth/login`).
+- **Pravo u projektu.** Endpoint sa `[Authorize(Policy = "perm:<Permission>")]` (npr. `perm:CommandExecute`) proverava `ProjectPermissionHandler`: projekat čita iz rute (`{projectId}`), a ulogu iz članstva. Nečlan ili ruta bez projekta daju 404, preniska uloga 403, i u oba slučaja kod endpointa se ne izvršava.
+- **Operacije nad projektima (SC-01)** idu kroz `IProjectAuthorizationPort`, čija je prava implementacija `ProjectAuthorizationPort`:
+
+| Operacija | Ko sme |
+| --- | --- |
+| pravljenje, uvoz | svaki prijavljen korisnik |
+| čitanje (i lista projekata) | član projekta (`ProjectRead`) |
+| kopiranje, izvoz | administrator projekta (`ProjectAdminister`) |
+
+- **Autor projekta postaje njegov administrator** pri pravljenju, kopiranju i uvozu, u istoj transakciji kao i sam projekat.
+- **Projekat uvek ima bar jednog administratora.** Poslednji administrator ne može sebi da spusti ulogu ni da izađe iz projekta (422 `DOMAIN_RULE`, `domainCode: LAST_ADMINISTRATOR`). Provera ide pod zaključavanjem projekta, pa dva administratora ne mogu istovremeno da odstupe.
+- **Test čuva pravilo.** `EndpointProtectionTests` pada ako neko doda endpoint koji nije javan, nema `perm:*` politiku i nije na spisku endpointa koji proveru rade u svom handleru (sa razlogom za svaki).
 
 ## 5. Kodovi odgovora
 
@@ -80,6 +98,7 @@ Sve greške imaju isti oblik (specifikacija 7.2), a isti `correlationId` je i u 
 | nije prijavljen, pogrešna lozinka ili nepostojeći nalog | 401 | `UNAUTHENTICATED` |
 | prijavljen, član, ali uloga nema pravo | 403 | `FORBIDDEN` |
 | nije član projekta ili projekat ne postoji | 404 | `NOT_FOUND` |
+| poslednji administrator pokušava da odstupi | 422 | `DOMAIN_RULE` (`details.domainCode`: `LAST_ADMINISTRATOR`) |
 | ciljni korisnik ne postoji | 404 | `NOT_FOUND` |
 | nevažeća uloga ili korisnički ID | 400 | `VALIDATION_ERROR` |
 | neočekivana greška | 500 | `INTERNAL_ERROR` |
@@ -90,7 +109,7 @@ Pogrešna lozinka i nepostojeći nalog daju isti odgovor, da se ne otkrije koji 
 
 | Kontrola iz 9.2 | Kako je ostvarena | Status |
 | --- | --- | :---: |
-| Svaka operacija se proverava na serveru; skrivanje dugmeta nije autorizacija. | Članstvo i `/me`: provera u Application sloju (`RolePermissions`). Operacije nad projektima: još razvojni port koji dozvoljava sve. Komande, ekrani i alarmi: provere pišu timovi SC-05, SC-06 i SC-08 preko iste matrice. | ⚠️ |
+| Svaka operacija se proverava na serveru; skrivanje dugmeta nije autorizacija. | Svaki endpoint traži prijavu (`FallbackPolicy`). Članstvo, `/me` i operacije nad projektima proveravaju ulogu na serveru (`ProjectAuthorizationPort`, `ProjectMembershipService`). Za komande, ekrane i alarme su spremne politike `perm:CommandExecute`, `perm:ScreenEdit`, `perm:AlarmAck` itd.; timovi SC-05, SC-06 i SC-08 ih stavljaju na svoje endpointe. `EndpointProtectionTests` pada ako endpoint ostane bez zaštite. | ✅ za SC-12 i SC-01 |
 | Proverena autentifikaciona biblioteka; lozinke nisu u čistom tekstu. | JWT preko `Microsoft.AspNetCore.Authentication.JwtBearer` (potpis i rok važenja, najviše 24 h). Lozinke se heširaju sa `PasswordHasher` iz ASP.NET Identity; čuva se samo hash. | ✅ |
 | Izmene konfiguracije i izvršene i odbijene upravljačke operacije imaju audit sa identitetom, UTC vremenom i korelacionim ID-jem. | SC-12: dodela uloge, uklanjanje člana i neuspele prijave, za svaki ishod (odeljak 7). Projekti: `IProjectAuditPort` (SC-01). Komande, ekrani i alarmi: portovi drugih timova. | ✅ za SC-12 |
 | Ulazni podaci se validiraju prema šemi, opsegu, stanju i pravima korisnika. | Korisnički ID (`ExternalUserIdRules`: 1–128 znakova, bez kontrolnih znakova), uloga (`Enum.IsDefined`), dužina lozinke najviše 256 znakova (manje posla za heširanje), prava po projektu. | ✅ |
@@ -141,6 +160,7 @@ Primer zapisa za odbijenu dodelu uloge:
 | nečlan ili nepostojeći projekat | `FAILED` | `PROJECT_NOT_FOUND` |
 | ciljni korisnik ne postoji | `FAILED` | `USER_NOT_FOUND` |
 | nevažeća uloga | `FAILED` | `INVALID_PROJECT_ROLE` |
+| poslednji administrator pokušava da odstupi | `FAILED` | `LAST_ADMINISTRATOR` |
 | nevažeći korisnički ID | `FAILED` | `INVALID_USER_ID` |
 | nedostupna zavisnost | `FAILED` | `DEPENDENCY_UNAVAILABLE` |
 
@@ -171,20 +191,20 @@ Primer zapisa za odbijenu dodelu uloge:
 
 Ove stavke su poznate i treba ih rešiti pre predaje:
 
-- **Operacije nad projektima ne proveravaju ulogu.** Pravljenje, čitanje, kopiranje, izvoz i uvoz projekta koriste `DevelopmentProjectAuthorizationPort`, koji dozvoljava sve. Frontend skriva dugmiće prema ulozi, ali server to ne proverava, što specifikacija (SC-12) zabranjuje. Potrebna je prava implementacija `IProjectAuthorizationPort` koja čita ulogu iz članstva.
-- **Autor projekta ne postaje njegov administrator.** Pri pravljenju projekta ne upisuje se članstvo. Kad stigne prava provera uloga, autor ne bi mogao ni da otvori sopstveni projekat.
-- **Za dodelu uloge i uklanjanje člana ne postoji REST endpoint.** Servis i audit postoje i testirani su, ali ih korisnik ne može pozvati.
+- **Komande (SC-06) još nemaju SC-12 adapter.** SC-06 definiše `ICommandAuthorizationPort`; adapter treba da pozove `ProjectAuthorizer.CheckAsync` sa `CommandExecute` (a pregled sa `ProjectRead`) kad SC-06 stigne u `main`.
+- Odbijeni HTTP zahtevi (403/404 iz politika) se još ne beleže u audit. Mesto za to je `ProjectAuthorizationResultHandler`, gde su razlog, projekat i pravo već dostupni.
 - **AT-SC-04 još nije pokriven testom**, jer endpoint za komande (SC-06) nije u `main`.
 - Neuspele prijave se čuvaju bez `ProjectId`, pa se ne vide kroz `GET /api/v1/events`, koji traži `projectId`. Da li i ko sme da ih vidi, odlučuju SC-09 i SC-12.
 - Zahtev za prijavu koji ne prođe validaciju tela (npr. lozinka duža od 256 znakova) odbija se pre handlera (400) i ne beleži se u audit.
 - Greška baze koja nije `DependencyUnavailableException` (npr. pad konekcije) ne beleži se kao `DEPENDENCY_UNAVAILABLE`.
-- Razvojni audit stub i razvojni port za autorizaciju projekata registruju se samo u Development okruženju; van njega potreban je pravi adapter SC-09 i prava autorizacija.
+- Razvojni audit stub se registruje samo u Development okruženju; van njega potreban je pravi adapter SC-09, inače prijava i izmena članstva ne mogu da se izvrše. Autorizacija projekata je prava u svim okruženjima (`AddScadaAuthorization`).
 - Nema globalnog administratora platforme, zaključavanja naloga posle više neuspelih prijava, ni opoziva izdatog tokena pre isteka roka.
 - Rezultati testova se još ne čuvaju u CI izveštaju (11.1), jer repozitorijum nema CI.
 
 ## 10. Odluke
 
 - Nečlan dobija 404, a član bez prava 403.
+- Izvoz i kopiranje projekta su samo za administratora; listu članova vidi samo administrator.
 - Token nosi samo identitet (`sub`), nikad ulogu.
 - Jedan port (`IAccessControlAuditPort`) i jedan tip događaja za sve tri radnje; razlikuju se samo po `Action` (dogovoreno sa SC-09).
 - Uspešne prijave se ne beleže; neuspele se beleže bez unetog korisničkog imena.
@@ -201,5 +221,5 @@ dotnet test backend/ScadaLattice.sln
 Samo testovi iz ovog dokumenta:
 
 ```powershell
-dotnet test tests/ScadaLattice.ProjectTests --filter "FullyQualifiedName~ProjectMembershipTests|FullyQualifiedName~LoginHandlerTests|FullyQualifiedName~AuthHttpTests|FullyQualifiedName~ArchitectureTests|FullyQualifiedName~ApiException"
+dotnet test tests/ScadaLattice.ProjectTests --filter "FullyQualifiedName~AccessControl|FullyQualifiedName~LoginHandlerTests|FullyQualifiedName~AuthHttpTests|FullyQualifiedName~ArchitectureTests|FullyQualifiedName~ApiException"
 ```
