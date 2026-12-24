@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.OpenApi.Models;
 using ScadaLattice.Adapters.Rest.Authentication;
 using ScadaLattice.Adapters.Rest.Correlation;
@@ -74,6 +75,9 @@ if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddSingleton<IProjectAuthorizationPort, DevelopmentProjectAuthorizationPort>();
     builder.Services.AddSingleton<IProjectAuditPort, DevelopmentProjectAuditPort>();
+
+    // TryAdd: the SC-09 adapter, when registered earlier, is kept.
+    builder.Services.TryAddSingleton<IAccessControlAuditPort, DevelopmentAccessControlAuditPort>();
 }
 
 // SC-12: permission policies, sign-in fallback and the real project authorization (after the stubs above).

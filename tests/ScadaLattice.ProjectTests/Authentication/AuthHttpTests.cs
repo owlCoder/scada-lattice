@@ -13,8 +13,11 @@ using ScadaLattice.Adapters.Rest.Authentication;
 using ScadaLattice.Adapters.Rest.Correlation;
 using ScadaLattice.Adapters.Rest.Errors;
 using ScadaLattice.Application.Abstractions;
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Authentication;
 using ScadaLattice.Infrastructure.Authentication;
+using ScadaLattice.Infrastructure.Development;
+using ScadaLattice.ProjectTests.Support;
 
 namespace ScadaLattice.ProjectTests.Authentication;
 
@@ -60,6 +63,45 @@ public sealed class AuthHttpTests
             Assert.Equal("Authentication is required.", error.GetProperty("message").GetString());
             Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("correlationId").GetString()));
         }
+    }
+
+    [Fact]
+    public async Task Failed_login_audit_has_the_same_correlation_id_as_the_response()
+    {
+        await using var host = await TestHost.StartAsync();
+        var audit = host.Services.GetRequiredService<DevelopmentAccessControlAuditPort>();
+        const string typedPassword = "my-secret-attempt";
+
+        using var response = await host.LoginAsync("sc12-operator", typedPassword);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var headerId = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+        using var body = await ReadJsonAsync(response);
+        var bodyId = body.RootElement.GetProperty("error").GetProperty("correlationId").GetString();
+
+        var attempt = Assert.Single(audit.Events);
+        AccessControlAuditRules.AssertValid(attempt);
+        Assert.False(string.IsNullOrWhiteSpace(attempt.CorrelationId));
+        Assert.Equal(headerId, attempt.CorrelationId);
+        Assert.Equal(bodyId, attempt.CorrelationId);
+        Assert.Equal(AccessControlAuditActions.AuthLogin, attempt.Action);
+        Assert.Equal(AccessControlAuditOutcomes.Denied, attempt.Outcome);
+        Assert.Equal("INVALID_CREDENTIALS", attempt.Reason);
+        AccessControlAuditRules.AssertContainsNone(audit.Events, typedPassword, "sc12-operator");
+        Assert.DoesNotContain(typedPassword, body.RootElement.GetRawText());
+    }
+
+    [Fact]
+    public async Task Successful_login_writes_no_audit_event_and_its_token_is_never_audited()
+    {
+        await using var host = await TestHost.StartAsync();
+        var audit = host.Services.GetRequiredService<DevelopmentAccessControlAuditPort>();
+
+        var token = await host.LoginForTokenAsync("sc12-operator", Password);
+        using var _ = await host.LoginAsync("sc12-operator", "wrong");
+
+        var attempt = Assert.Single(audit.Events);
+        AccessControlAuditRules.AssertContainsNone([attempt], token, Password);
     }
 
     [Fact]
@@ -122,6 +164,9 @@ public sealed class AuthHttpTests
             builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
             builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
             builder.Services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
+            builder.Services.AddSingleton<DevelopmentAccessControlAuditPort>();
+            builder.Services.AddSingleton<IAccessControlAuditPort>(
+                provider => provider.GetRequiredService<DevelopmentAccessControlAuditPort>());
             builder.Services.AddScadaAuthentication(builder.Configuration, builder.Environment);
             configure?.Invoke(builder.Services);
 

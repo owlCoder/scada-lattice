@@ -47,6 +47,7 @@ public sealed class ProjectPermissionPolicyHttpTests : IAsyncLifetime
         builder.Services.AddScoped<ICorrelationContext, HttpCorrelationContext>();
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
         builder.Services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
+        builder.Services.AddSingleton<IAccessControlAuditPort, DevelopmentAccessControlAuditPort>();
         builder.Services.AddInMemoryProjectRepository();
         builder.Services.AddScadaAuthentication(builder.Configuration, builder.Environment);
         builder.Services.AddScadaAuthorization();

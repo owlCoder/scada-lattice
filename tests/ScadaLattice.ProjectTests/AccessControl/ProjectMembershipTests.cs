@@ -9,6 +9,7 @@ using ScadaLattice.Domain.Project;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.ProjectTests.Repository;
+using ScadaLattice.ProjectTests.Support;
 
 namespace ScadaLattice.ProjectTests.AccessControl;
 
@@ -39,12 +40,166 @@ public abstract class ProjectMembershipTests : IAsyncLifetime
 
     private sealed record Caller(string? UserId) : ICurrentUser;
 
+    private const string CorrelationId = "sc12-membership-test";
+    private readonly DevelopmentAccessControlAuditPort _audit = new();
+
     private async Task ActAsAsync(string? actor, Func<ProjectMembershipService, Task> operation)
     {
         await using var request = _services.CreateAsyncScope();
         var scoped = request.ServiceProvider;
         await operation(new ProjectMembershipService(new Caller(actor),
-            scoped.GetRequiredService<IProjectMembershipRepository>(), scoped.GetRequiredService<IUnitOfWork>()));
+            scoped.GetRequiredService<IProjectMembershipRepository>(), scoped.GetRequiredService<IUnitOfWork>(),
+            _audit, new FixedCorrelation(CorrelationId), TimeProvider.System));
+    }
+
+    private AccessControlAuditEvent SingleAuditEvent()
+    {
+        var auditEvent = Assert.Single(_audit.Events);
+        AccessControlAuditRules.AssertValid(auditEvent);
+        Assert.Equal(CorrelationId, auditEvent.CorrelationId);
+        return auditEvent;
+    }
+
+    [Fact]
+    public async Task Role_assignment_is_audited_with_previous_and_new_role()
+    {
+        await ActAsAsync("sc12-engineer", async service =>
+        {
+            await service.AssignRoleAsync(B, " sc12-viewer ", RoleType.Operator);
+            await service.AssignRoleAsync(B, "sc12-viewer", RoleType.Engineer);
+        });
+
+        AccessControlAuditRules.AssertAllValid(_audit.Events);
+        Assert.Collection(_audit.Events,
+            added =>
+            {
+                Assert.Equal(AccessControlAuditActions.UserRoleAssign, added.Action);
+                Assert.Equal(AccessControlAuditOutcomes.Succeeded, added.Outcome);
+                Assert.Null(added.Reason);
+                Assert.Equal("sc12-engineer", added.ActorId);
+                Assert.Equal(B, added.ProjectId);
+                Assert.Equal("sc12-viewer", added.ResourceId);
+                Assert.Null(added.PreviousState);
+                Assert.Equal("""{"role":"operator"}""", added.NewState);
+                Assert.Equal(CorrelationId, added.CorrelationId);
+            },
+            changed =>
+            {
+                Assert.Equal("""{"role":"operator"}""", changed.PreviousState);
+                Assert.Equal("""{"role":"engineer"}""", changed.NewState);
+            });
+    }
+
+    [Fact]
+    public async Task Member_removal_is_audited_with_the_removed_role()
+    {
+        await ActAsAsync("sc12-engineer", async service =>
+        {
+            await service.RemoveMemberAsync(B, "sc12-operator");
+            await service.RemoveMemberAsync(B, "sc12-operator");
+        });
+
+        AccessControlAuditRules.AssertAllValid(_audit.Events);
+        Assert.Collection(_audit.Events,
+            removed =>
+            {
+                Assert.Equal(AccessControlAuditActions.UserMemberRemove, removed.Action);
+                Assert.Equal(AccessControlAuditOutcomes.Succeeded, removed.Outcome);
+                Assert.Equal("sc12-engineer", removed.ActorId);
+                Assert.Equal(B, removed.ProjectId);
+                Assert.Equal("sc12-operator", removed.ResourceId);
+                Assert.Equal("""{"role":"viewer"}""", removed.PreviousState);
+                Assert.Null(removed.NewState);
+            },
+            // Removing someone who is no longer a member still succeeds, with no previous role.
+            again =>
+            {
+                Assert.Equal(AccessControlAuditOutcomes.Succeeded, again.Outcome);
+                Assert.Null(again.PreviousState);
+            });
+    }
+
+    [Fact]
+    public async Task Denied_role_change_is_audited_and_leaves_memberships_unchanged()
+    {
+        await Assert.ThrowsAsync<ForbiddenException>(() => ActAsAsync("sc12-operator",
+            service => service.AssignRoleAsync(A, "sc12-operator", RoleType.Administrator)));
+
+        var denied = SingleAuditEvent();
+        Assert.Equal(AccessControlAuditActions.UserRoleAssign, denied.Action);
+        Assert.Equal(AccessControlAuditOutcomes.Denied, denied.Outcome);
+        Assert.Equal("FORBIDDEN", denied.Reason);
+        Assert.Equal("sc12-operator", denied.ActorId);
+        Assert.Equal(A, denied.ProjectId);
+        Assert.Equal("sc12-operator", denied.ResourceId);
+        Assert.Null(denied.PreviousState);
+        Assert.Null(denied.NewState);
+        Assert.Equal(RoleType.Operator, await Memberships.GetRoleAsync("sc12-operator", A));
+    }
+
+    [Fact]
+    public async Task Denied_member_removal_is_audited()
+    {
+        await Assert.ThrowsAsync<ForbiddenException>(() => ActAsAsync("sc12-viewer",
+            service => service.RemoveMemberAsync(A, "sc12-admin")));
+
+        var denied = SingleAuditEvent();
+        Assert.Equal(AccessControlAuditActions.UserMemberRemove, denied.Action);
+        Assert.Equal(AccessControlAuditOutcomes.Denied, denied.Outcome);
+        Assert.Equal("FORBIDDEN", denied.Reason);
+        Assert.Equal(RoleType.Administrator, await Memberships.GetRoleAsync("sc12-admin", A));
+    }
+
+    [Fact]
+    public async Task Unauthenticated_role_change_is_audited_without_an_actor()
+    {
+        await Assert.ThrowsAsync<UnauthenticatedException>(() => ActAsAsync(null,
+            service => service.AssignRoleAsync(A, "sc12-viewer", RoleType.Administrator)));
+
+        var denied = SingleAuditEvent();
+        Assert.Equal(AccessControlAuditOutcomes.Denied, denied.Outcome);
+        Assert.Equal("UNAUTHENTICATED", denied.Reason);
+        Assert.Null(denied.ActorId);
+    }
+
+    [Fact]
+    public async Task Role_change_in_a_project_without_membership_is_audited_as_failed()
+    {
+        await Assert.ThrowsAsync<ProjectNotFoundException>(() => ActAsAsync("sc12-admin",
+            service => service.AssignRoleAsync(B, "sc12-viewer", RoleType.Administrator)));
+
+        var failed = SingleAuditEvent();
+        Assert.Equal(AccessControlAuditOutcomes.Failed, failed.Outcome);
+        Assert.Equal("PROJECT_NOT_FOUND", failed.Reason);
+        Assert.Equal(B, failed.ProjectId);
+    }
+
+    [Fact]
+    public async Task Empty_project_id_is_audited_without_a_project()
+    {
+        await Assert.ThrowsAsync<ProjectNotFoundException>(() => ActAsAsync("sc12-admin",
+            service => service.AssignRoleAsync(Guid.Empty, "sc12-viewer", RoleType.Viewer)));
+
+        var failed = SingleAuditEvent();
+        Assert.Equal(AccessControlAuditOutcomes.Failed, failed.Outcome);
+        Assert.Null(failed.ProjectId);
+    }
+
+    [Fact]
+    public async Task Validation_failures_are_audited_with_their_codes()
+    {
+        await Assert.ThrowsAsync<UserNotFoundException>(() => ActAsAsync("sc12-admin",
+            service => service.AssignRoleAsync(A, "missing-user", RoleType.Operator)));
+        await Assert.ThrowsAsync<InvalidProjectRoleException>(() => ActAsAsync("sc12-admin",
+            service => service.AssignRoleAsync(A, "sc12-viewer", (RoleType)999)));
+        await Assert.ThrowsAsync<InvalidExternalUserIdException>(() => ActAsAsync("sc12-admin",
+            service => service.AssignRoleAsync(A, "   ", RoleType.Viewer)));
+
+        AccessControlAuditRules.AssertAllValid(_audit.Events);
+        Assert.All(_audit.Events, failed => Assert.Equal(AccessControlAuditOutcomes.Failed, failed.Outcome));
+        Assert.Equal(["USER_NOT_FOUND", "INVALID_PROJECT_ROLE", "INVALID_USER_ID"],
+            _audit.Events.Select(failed => failed.Reason));
+        Assert.Equal(["missing-user", "sc12-viewer", null], _audit.Events.Select(failed => failed.ResourceId));
     }
 
     [Fact]

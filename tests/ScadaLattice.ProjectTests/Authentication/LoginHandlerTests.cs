@@ -1,7 +1,10 @@
 using ScadaLattice.Application.Authentication;
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Domain.Project;
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Infrastructure.Authentication;
+using ScadaLattice.Infrastructure.Development;
+using ScadaLattice.ProjectTests.Support;
 
 namespace ScadaLattice.ProjectTests.Authentication;
 
@@ -12,8 +15,106 @@ public sealed class LoginHandlerTests
     private readonly InMemoryCredentialStore _store = new();
     private readonly RecordingHashing _hashing = new();
     private readonly RecordingIssuer _issuer = new();
+    private readonly DevelopmentAccessControlAuditPort _audit = new();
 
-    private LoginHandler Handler => new(_store, _hashing, _issuer);
+    private LoginHandler Handler => new(_store, _hashing, _issuer,
+        _audit, new FixedCorrelation("sc12-login-test"), TimeProvider.System);
+
+    private AccessControlAuditEvent SingleFailedAttempt()
+    {
+        var attempt = Assert.Single(_audit.Events);
+        AccessControlAuditRules.AssertValid(attempt);
+        Assert.Equal(AccessControlAuditActions.AuthLogin, attempt.Action);
+        Assert.Equal("sc12-login-test", attempt.CorrelationId);
+        Assert.Null(attempt.ActorId);
+        Assert.Null(attempt.ProjectId);
+        Assert.Null(attempt.ResourceId);
+        Assert.Null(attempt.PreviousState);
+        Assert.Null(attempt.NewState);
+        return attempt;
+    }
+
+    [Fact]
+    public async Task Successful_login_is_not_audited()
+    {
+        await GivenAccountAsync("sc12-operator");
+
+        await Handler.HandleAsync(new LoginCommand("sc12-operator", Password));
+
+        Assert.Empty(_audit.Events);
+    }
+
+    [Fact]
+    public async Task Wrong_password_and_unknown_account_are_audited_identically()
+    {
+        await GivenAccountAsync("sc12-operator");
+
+        await Assert.ThrowsAsync<UnauthenticatedException>(
+            () => Handler.HandleAsync(new LoginCommand("sc12-operator", "wrong-password")));
+        await Assert.ThrowsAsync<UnauthenticatedException>(
+            () => Handler.HandleAsync(new LoginCommand("nobody", Password)));
+
+        AccessControlAuditRules.AssertAllValid(_audit.Events);
+        Assert.All(_audit.Events, attempt =>
+        {
+            Assert.Equal(AccessControlAuditOutcomes.Denied, attempt.Outcome);
+            Assert.Equal("INVALID_CREDENTIALS", attempt.Reason);
+            Assert.Null(attempt.ActorId);
+            Assert.Null(attempt.ResourceId);
+        });
+        var (first, second) = (_audit.Events[0], _audit.Events[1]);
+        Assert.Equal(first with { EventId = second.EventId, OccurredAt = second.OccurredAt }, second);
+
+        // Neither the typed user id nor any password reaches the audit.
+        AccessControlAuditRules.AssertContainsNone(_audit.Events, "sc12-operator", "nobody", "wrong-password", Password);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task Missing_password_is_audited_as_invalid_credentials(string? password)
+    {
+        await Assert.ThrowsAsync<UnauthenticatedException>(
+            () => Handler.HandleAsync(new LoginCommand("sc12-operator", password)));
+
+        var attempt = SingleFailedAttempt();
+        Assert.Equal(AccessControlAuditOutcomes.Denied, attempt.Outcome);
+        Assert.Equal("INVALID_CREDENTIALS", attempt.Reason);
+    }
+
+    [Fact]
+    public async Task Malformed_user_id_is_audited_as_failed()
+    {
+        await Assert.ThrowsAsync<InvalidExternalUserIdException>(
+            () => Handler.HandleAsync(new LoginCommand("bad\u0001id", Password)));
+
+        var attempt = SingleFailedAttempt();
+        Assert.Equal(AccessControlAuditOutcomes.Failed, attempt.Outcome);
+        Assert.Equal("INVALID_USER_ID", attempt.Reason);
+    }
+
+    [Fact]
+    public async Task Unavailable_credential_store_is_audited_as_failed()
+    {
+        var handler = new LoginHandler(new UnavailableStore(), _hashing, _issuer,
+            _audit, new FixedCorrelation("sc12-login-test"), TimeProvider.System);
+
+        await Assert.ThrowsAsync<DependencyUnavailableException>(
+            () => handler.HandleAsync(new LoginCommand("sc12-operator", Password)));
+
+        var attempt = SingleFailedAttempt();
+        Assert.Equal(AccessControlAuditOutcomes.Failed, attempt.Outcome);
+        Assert.Equal("DEPENDENCY_UNAVAILABLE", attempt.Reason);
+    }
+
+    private sealed class UnavailableStore : ICredentialStore
+    {
+        public Task<string?> GetPasswordHashAsync(string userId, CancellationToken cancellationToken = default) =>
+            throw new DependencyUnavailableException();
+
+        public Task<bool> SetPasswordHashAsync(string userId, string passwordHash, CancellationToken cancellationToken = default) =>
+            throw new DependencyUnavailableException();
+    }
 
     private async Task GivenAccountAsync(string userId) =>
         await _store.SetPasswordHashAsync(userId, _hashing.Hash(Password));
