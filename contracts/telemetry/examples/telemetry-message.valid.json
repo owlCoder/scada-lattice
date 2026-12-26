@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "1.0",
+  "projectId": "6f1c2b7e-0000-4000-8000-000000000001",
+  "instanceId": "a1a1a1a1-0000-4000-8000-00000000000a",
+  "tagId": "level",
+  "value": 52.5,
+  "unit": "%",
+  "quality": "GOOD",
+  "sequence": 302,
+  "simulatedAtSeconds": 302.0,
+  "receivedAt": "2026-10-08T12:00:00Z"
+}
