@@ -5,8 +5,10 @@ namespace ScadaLattice.Infrastructure.SimulatorRegistry;
 
 /// <summary>
 /// Process-local store of simulator instances for Development and tests. Instances are immutable,
-/// so the stored objects can be returned as they are. The store takes part in the in-memory unit of work,
-/// so a failed operation restores the instances it had before.
+/// so the stored objects can be returned as they are. The store takes part in the in-memory unit of work:
+/// a failed operation restores the set of instances it had before, while each instance that is still
+/// registered keeps the lifecycle state, state version and simulation time it reached in the meantime,
+/// because lifecycle operations and simulation steps change them outside that unit of work.
 /// </summary>
 public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepository, ISimulatorInstanceStateWriter, IInMemoryTransactionParticipant
 {
@@ -23,14 +25,26 @@ public sealed class InMemorySimulatorInstanceRepository : ISimulatorInstanceRepo
 
     public void Restore(object snapshot)
     {
-        if (snapshot is not Dictionary<Guid, SimulatorInstance> instances)
+        if (snapshot is not Dictionary<Guid, SimulatorInstance> captured)
         {
             throw new ArgumentException("The snapshot was not captured by an instance repository.", nameof(snapshot));
         }
 
         lock (_gate)
         {
-            _instances = new Dictionary<Guid, SimulatorInstance>(instances);
+            var restored = new Dictionary<Guid, SimulatorInstance>(captured.Count);
+            foreach (var (id, before) in captured)
+            {
+                // Keep the current object when it is the same registration, so a rollback never moves the
+                // lifecycle state or the state version of a running instance backwards.
+                restored[id] = _instances.TryGetValue(id, out var current)
+                    && current.ProjectId == before.ProjectId
+                    && HasSameRegistration(before, current)
+                        ? current
+                        : before;
+            }
+
+            _instances = restored;
         }
     }
 

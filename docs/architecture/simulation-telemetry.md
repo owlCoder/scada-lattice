@@ -30,6 +30,8 @@ Instance postoje na jednom mestu: u skladištu koje puni registracija (SC-02). S
 
 Identitet, projekat, tip simulatora, ime i parametri ostaju kakvi su registrovani. Upis koji bi ih promenio odbija se izuzetkom.
 
+Skladište učestvuje u transakciji registracije, uvoza i brisanja. Kad takva operacija ne uspe, vraća se skup instanci od pre operacije, ali instanca koja je i dalje ista registracija zadržava stanje, verziju i simulirano vreme koje su u međuvremenu upisali lifecycle i runtime. Tako vraćanje nikad ne pomera verziju pokrenute instance unazad.
+
 Istoriju prelaza ne čuvamo posebno. Svaki prelaz beleži audit (SC-09) sa prethodnim i novim stanjem, verzijom, korisnikom i `correlationId`.
 
 ## Uslovni upis
