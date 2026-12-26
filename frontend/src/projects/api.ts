@@ -1,9 +1,10 @@
+import { authFetch } from '../auth/authFetch'
 import { projectReport } from './report'
 import type { ProjectSummary } from './types'
 export type { ProjectSummary } from './types'
 
 export async function listProjects(signal: AbortSignal): Promise<ProjectSummary[]> {
-  const response = await fetch('/api/v1/projects', { signal })
+  const response = await authFetch('/api/v1/projects', { signal })
   if (!response.ok) {
     if (response.status === 401) throw new Error('Sign in to view your projects.')
     if (response.status === 403) throw new Error('You do not have permission to view these projects.')
@@ -60,7 +61,7 @@ async function checkResponse(response: Response) {
 
 export async function saveNewProject(name: string, key: string, sourceId?: string) {
   const url = sourceId ? "/api/v1/projects/" + encodeURIComponent(sourceId) + "/copy" : "/api/v1/projects"
-  const response = await fetch(url, {
+  const response = await authFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
     body: JSON.stringify({ name }),
@@ -69,7 +70,7 @@ export async function saveNewProject(name: string, key: string, sourceId?: strin
 }
 
 export async function getProject(id: string, signal: AbortSignal) {
-  return readResult<ProjectDetails>(await fetch('/api/v1/projects/' + encodeURIComponent(id), { signal }))
+  return readResult<ProjectDetails>(await authFetch('/api/v1/projects/' + encodeURIComponent(id), { signal }))
 }
 
 
@@ -80,7 +81,7 @@ async function readResult<T>(response: Response): Promise<T> {
 
 export async function importProject(file: File, name: string, key: string) {
   const query = name ? '?' + new URLSearchParams({ name }) : ''
-  const response = await fetch('/api/v1/projects/import' + query, {
+  const response = await authFetch('/api/v1/projects/import' + query, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
     body: file,
@@ -89,7 +90,7 @@ export async function importProject(file: File, name: string, key: string) {
 }
 
 export async function downloadProject(id: string, format: 'html' | 'json' = 'json') {
-  const response = await fetch('/api/v1/projects/' + encodeURIComponent(id) + '/export')
+  const response = await authFetch('/api/v1/projects/' + encodeURIComponent(id) + '/export')
   await checkResponse(response)
   const filename = response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/i)?.[1]
   let content: Blob

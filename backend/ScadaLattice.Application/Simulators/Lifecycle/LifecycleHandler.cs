@@ -79,7 +79,7 @@ public sealed class LifecycleHandler : ILifecycleHandler
         if (current is null)
         {
             await WriteFailedAsync(userId, command, operation, SimulatorInstanceNotFoundException.ErrorCode, null);
-            throw new SimulatorInstanceNotFoundException();
+            throw new SimulatorInstanceNotFoundException(command.InstanceId);
         }
 
         SimulatorInstance next;
@@ -104,7 +104,7 @@ public sealed class LifecycleHandler : ILifecycleHandler
             if (latest is null)
             {
                 await WriteFailedAsync(userId, command, operation, SimulatorInstanceNotFoundException.ErrorCode, current);
-                throw new SimulatorInstanceNotFoundException();
+                throw new SimulatorInstanceNotFoundException(command.InstanceId);
             }
 
             await WriteFailedAsync(userId, command, operation, StateVersionConflictException.ErrorCode, current);
@@ -191,7 +191,7 @@ public sealed class LifecycleHandler : ILifecycleHandler
 
             case LifecycleAccess.NotMember:
                 await WriteDeniedAsync(userId, command, operation, ForbiddenException.ErrorCode);
-                throw new SimulatorInstanceNotFoundException();
+                throw new SimulatorInstanceNotFoundException(command.InstanceId);
 
             case LifecycleAccess.Forbidden:
                 await WriteDeniedAsync(userId, command, operation, ForbiddenException.ErrorCode);

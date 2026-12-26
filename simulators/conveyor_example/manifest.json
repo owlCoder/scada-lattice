@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0",
+  "definitionId": "conveyor-model",
+  "name": "Transportna traka",
+  "parameters": {
+    "lengthM": 10,
+    "speedMPerS": 0.5,
+    "itemSpacingM": 2
+  },
+  "tags": [
+    { "id": "speed", "type": "float", "unit": "m/s", "access": "readwrite", "min": 0, "max": 5 },
+    { "id": "running", "type": "boolean", "access": "readwrite" },
+    { "id": "items_delivered", "type": "integer", "access": "read", "min": 0 }
+  ],
+  "commands": [
+    { "id": "set_running", "args": { "running": "boolean" } },
+    { "id": "set_speed", "args": { "speed": "float" } }
+  ]
+}

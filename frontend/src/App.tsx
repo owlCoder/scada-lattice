@@ -4,11 +4,13 @@ import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
 import Dashboard from './pages/Dashboard'
 import ProjectsPage from './projects/ProjectsPage'
+import { SessionWatcher } from './auth/SessionWatcher'
 
 function App() {
   return (
     <>
       <BrowserRouter>
+        <SessionWatcher />
         <Routes>
           <Route path="/" element={<LoginPage />} />
           <Route path="/dashboard" element={<Dashboard />} />

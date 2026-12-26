@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "instances.schema.json",
+  "title": "SCADALattice instances section data, section version 1.0",
+  "description": "The data object of the section {\"name\": \"instances\", \"version\": \"1.0\"} in a project export file. It holds what a simulator instance was registered with; state, state version and simulation time are runtime data and are never part of it. Rules that this schema cannot express are checked by the platform, which is authoritative: ids and names are unique in the section, the simulator definition must be available, and the parameters must be exactly those of its manifest with values the simulator accepts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["instances"],
+  "properties": {
+    "instances": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/instance" }
+    }
+  },
+  "$defs": {
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "definitionId", "name", "parameters"],
+      "properties": {
+        "id": {
+          "description": "Instance id. Guid in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx, not empty. Mapped to a new id on import (id map kind \"instance\"); tags of the instance use it as their sourceId.",
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+          "not": { "const": "00000000-0000-0000-0000-000000000000" }
+        },
+        "definitionId": {
+          "description": "Definition id from the simulator manifest, for example tank-model. Case-sensitive.",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "description": "Readable name, unique in the project. 1 to 64 characters after trimming, without control characters.",
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "description": "The parameters the instance was registered with, by manifest parameter name.",
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        }
+      }
+    }
+  }
+}

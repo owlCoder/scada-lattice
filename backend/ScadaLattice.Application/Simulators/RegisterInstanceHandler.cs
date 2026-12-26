@@ -1,7 +1,6 @@
 using ScadaLattice.Application.Tags;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Simulators;
-using ScadaLattice.Simulators.Sdk;
 
 namespace ScadaLattice.Application.Simulators;
 
@@ -62,7 +61,7 @@ public sealed class RegisterInstanceHandler
         SimulatorTagRegistrar.Validate(factory.Manifest.Tags);
 
         // 4. Name and parameters must be acceptable.
-        var parameters = RequireParameters(factory, command.Parameters);
+        var parameters = InstanceParameterRules.Require(factory, command.Parameters);
         var instance = SimulatorInstance.CreateReady(
             Guid.NewGuid(),
             command.ProjectId,
@@ -89,7 +88,7 @@ public sealed class RegisterInstanceHandler
                         token)
                     .ConfigureAwait(false);
 
-                // Tags first: the tag store rolls back with the unit of work, the in-memory instance store does not.
+                // Tags and the instance are written in the same unit of work, so a failure removes both.
                 await _tags.RegisterAsync(instance.ProjectId, instance.Id, factory.Manifest.Tags, token).ConfigureAwait(false);
                 await _instances.AddAsync(instance, token).ConfigureAwait(false);
             },
@@ -101,49 +100,5 @@ public sealed class RegisterInstanceHandler
             instance.StateVersion,
             newConfigVersion,
             factory.Manifest.Tags);
-    }
-
-    private static IReadOnlyDictionary<string, double> RequireParameters(
-        ISimulatorModelFactory factory,
-        IReadOnlyDictionary<string, double>? given)
-    {
-        var declared = factory.Manifest.Parameters;
-        given ??= new Dictionary<string, double>();
-
-        foreach (var key in declared.Keys)
-        {
-            if (!given.ContainsKey(key))
-            {
-                throw new InvalidInstanceException($"parameters.{key}", "The parameter is required.");
-            }
-        }
-
-        foreach (var (key, value) in given)
-        {
-            if (!declared.ContainsKey(key))
-            {
-                throw new InvalidInstanceException("parameters", "A parameter is not declared by the simulator.");
-            }
-
-            if (!double.IsFinite(value))
-            {
-                throw new InvalidInstanceException($"parameters.{key}", "The parameter must be a finite number.");
-            }
-        }
-
-        // The model itself knows which values make sense, so let it try. The trial model is discarded.
-        try
-        {
-            factory.Create(given);
-        }
-        catch (ArgumentException exception)
-        {
-            var field = exception.ParamName is not null && declared.ContainsKey(exception.ParamName)
-                ? $"parameters.{exception.ParamName}"
-                : "parameters";
-            throw new InvalidInstanceException(field, "The simulator does not accept this parameter value.");
-        }
-
-        return given;
     }
 }

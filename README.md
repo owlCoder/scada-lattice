@@ -37,7 +37,7 @@ backend/        ASP.NET Core Web API (.NET 8), Clean Architecture
   ScadaLattice.Infrastructure/  database access, local services
   ScadaLattice.Adapters/        REST API, DTOs
 frontend/       Vite + React + TypeScript (src/editor, runtime, trends, alarms)
-simulators/     process models that use the SDK (tank_example)
+simulators/     process models that use the SDK (tank_example, conveyor_example)
 contracts/      manifest, telemetry and API schemas
 tests/          domain, contract, integration and scenario tests
 docs/           technical specification
@@ -99,6 +99,12 @@ Open `http://localhost:5173/`.
 From the repository root, run `npm --prefix frontend ci` and `npm --prefix frontend run dev`. Open `http://localhost:5173/projects`. The default development server uses in-memory demo projects. Set `SC01_API_TARGET` to the backend origin before starting Vite to use the real API. The normal API expects an authenticated identity from SC-12.
 
 Use **New project** to create a project. Select its name for its ID and version history. **Copy** creates a separate project. **Export** offers an HTML report for reading and a JSON file for importing. To try **Import**, select [Postrojenje A](examples/sc01/postrojenje-a.json). A successful import creates a new ID at version 1 with an `IMPORTED` history entry. Enter a different name when importing a project whose name you already own.
+
+### SC-02 Simulators
+
+With the development server running (`npm --prefix frontend run dev`), open `http://localhost:5173/projects` and select **Simulators** on a project card. The panel lists the simulator instances of that project and offers a registration form built from the manifest of the selected simulator: the tank (`tank-model`) or the conveyor belt (`conveyor-model`). A new instance is in state `READY`; **Remove** deletes it together with its tags. Without `SC01_API_TARGET` the form talks to an in-memory demo backend.
+
+A new simulator needs only a project under `simulators/` that references the SDK, a `manifest.json`, and one registration line in `AddSimulatorApi`. Model assumptions are in [docs/simulation](docs/simulation), the API contract in [docs/contracts/simulators.md](docs/contracts/simulators.md), and the design in [docs/architecture/simulator-registry.md](docs/architecture/simulator-registry.md). Run the tests with `dotnet test tests/ScadaLattice.SimulatorTests`.
 
 #### Browser acceptance tests
 

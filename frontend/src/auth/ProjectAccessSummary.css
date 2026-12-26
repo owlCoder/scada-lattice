@@ -1,0 +1,9 @@
+.project-access { margin-top: 20px; padding-top: 16px; border-top: 1px solid #243946; }
+section.project-access h3 { margin: 0 0 8px; }
+section.project-access p { margin: 8px 0 4px; }
+section.project-access ul { margin: 0 0 8px; padding-left: 0; list-style: none; }
+section.project-access li { margin-bottom: 4px; }
+.project-access-role { color: #24d5ce; }
+.project-access-allowed li::before { content: "✓ "; color: #48db90; }
+section.project-access .project-access-denied li { color: #8095a3; }
+.project-access-denied li::before { content: "✕ "; color: #ff526e; }
