@@ -1,0 +1,520 @@
+{
+    "openapi":  "3.0.1",
+    "info":  {
+                 "title":  "SCADALattice SC-02 simulator API",
+                 "description":  "List simulator definitions and register, list and remove the simulator instances of a project. A rejected request stores nothing. The caller comes from the authenticated context, never from the body.",
+                 "version":  "1.0.0"
+             },
+    "paths":  {
+                  "/api/v1/simulators/definitions":  {
+                                                         "get":  {
+                                                                     "tags":  [
+                                                                                  "Simulators"
+                                                                              ],
+                                                                     "responses":  {
+                                                                                       "200":  {
+                                                                                                   "description":  "OK",
+                                                                                                   "content":  {
+                                                                                                                   "application/json":  {
+                                                                                                                                            "schema":  {
+                                                                                                                                                           "$ref":  "#/components/schemas/ListDefinitionsResponse"
+                                                                                                                                                       }
+                                                                                                                                        }
+                                                                                                               }
+                                                                                               },
+                                                                                       "401":  {
+                                                                                                   "description":  "Unauthorized",
+                                                                                                   "content":  {
+                                                                                                                   "application/json":  {
+                                                                                                                                            "schema":  {
+                                                                                                                                                           "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                       }
+                                                                                                                                        }
+                                                                                                               }
+                                                                                               }
+                                                                                   }
+                                                                 }
+                                                     },
+                  "/api/v1/simulators/instances":  {
+                                                       "post":  {
+                                                                    "tags":  [
+                                                                                 "Simulators"
+                                                                             ],
+                                                                    "requestBody":  {
+                                                                                        "content":  {
+                                                                                                        "application/json":  {
+                                                                                                                                 "schema":  {
+                                                                                                                                                "$ref":  "#/components/schemas/RegisterInstanceRequest"
+                                                                                                                                            }
+                                                                                                                             }
+                                                                                                    }
+                                                                                    },
+                                                                    "responses":  {
+                                                                                      "201":  {
+                                                                                                  "description":  "Created",
+                                                                                                  "content":  {
+                                                                                                                  "application/json":  {
+                                                                                                                                           "schema":  {
+                                                                                                                                                          "$ref":  "#/components/schemas/RegisterInstanceResponse"
+                                                                                                                                                      }
+                                                                                                                                       }
+                                                                                                              }
+                                                                                              },
+                                                                                      "400":  {
+                                                                                                  "description":  "Bad Request",
+                                                                                                  "content":  {
+                                                                                                                  "application/json":  {
+                                                                                                                                           "schema":  {
+                                                                                                                                                          "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                      }
+                                                                                                                                       }
+                                                                                                              }
+                                                                                              },
+                                                                                      "401":  {
+                                                                                                  "description":  "Unauthorized",
+                                                                                                  "content":  {
+                                                                                                                  "application/json":  {
+                                                                                                                                           "schema":  {
+                                                                                                                                                          "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                      }
+                                                                                                                                       }
+                                                                                                              }
+                                                                                              },
+                                                                                      "404":  {
+                                                                                                  "description":  "Not Found",
+                                                                                                  "content":  {
+                                                                                                                  "application/json":  {
+                                                                                                                                           "schema":  {
+                                                                                                                                                          "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                      }
+                                                                                                                                       }
+                                                                                                              }
+                                                                                              },
+                                                                                      "409":  {
+                                                                                                  "description":  "Conflict",
+                                                                                                  "content":  {
+                                                                                                                  "application/json":  {
+                                                                                                                                           "schema":  {
+                                                                                                                                                          "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                      }
+                                                                                                                                       }
+                                                                                                              }
+                                                                                              },
+                                                                                      "422":  {
+                                                                                                  "description":  "Unprocessable Content",
+                                                                                                  "content":  {
+                                                                                                                  "application/json":  {
+                                                                                                                                           "schema":  {
+                                                                                                                                                          "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                      }
+                                                                                                                                       }
+                                                                                                              }
+                                                                                              }
+                                                                                  }
+                                                                },
+                                                       "get":  {
+                                                                   "tags":  [
+                                                                                "Simulators"
+                                                                            ],
+                                                                   "parameters":  [
+                                                                                      {
+                                                                                          "name":  "projectId",
+                                                                                          "in":  "query",
+                                                                                          "schema":  {
+                                                                                                         "type":  "string",
+                                                                                                         "format":  "uuid"
+                                                                                                     }
+                                                                                      }
+                                                                                  ],
+                                                                   "responses":  {
+                                                                                     "200":  {
+                                                                                                 "description":  "OK",
+                                                                                                 "content":  {
+                                                                                                                 "application/json":  {
+                                                                                                                                          "schema":  {
+                                                                                                                                                         "$ref":  "#/components/schemas/ListInstancesResponse"
+                                                                                                                                                     }
+                                                                                                                                      }
+                                                                                                             }
+                                                                                             },
+                                                                                     "400":  {
+                                                                                                 "description":  "Bad Request",
+                                                                                                 "content":  {
+                                                                                                                 "application/json":  {
+                                                                                                                                          "schema":  {
+                                                                                                                                                         "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                     }
+                                                                                                                                      }
+                                                                                                             }
+                                                                                             },
+                                                                                     "401":  {
+                                                                                                 "description":  "Unauthorized",
+                                                                                                 "content":  {
+                                                                                                                 "application/json":  {
+                                                                                                                                          "schema":  {
+                                                                                                                                                         "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                     }
+                                                                                                                                      }
+                                                                                                             }
+                                                                                             },
+                                                                                     "404":  {
+                                                                                                 "description":  "Not Found",
+                                                                                                 "content":  {
+                                                                                                                 "application/json":  {
+                                                                                                                                          "schema":  {
+                                                                                                                                                         "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                     }
+                                                                                                                                      }
+                                                                                                             }
+                                                                                             }
+                                                                                 }
+                                                               }
+                                                   },
+                  "/api/v1/simulators/instances/{instanceId}":  {
+                                                                    "delete":  {
+                                                                                   "tags":  [
+                                                                                                "Simulators"
+                                                                                            ],
+                                                                                   "parameters":  [
+                                                                                                      {
+                                                                                                          "name":  "instanceId",
+                                                                                                          "in":  "path",
+                                                                                                          "required":  true,
+                                                                                                          "schema":  {
+                                                                                                                         "type":  "string",
+                                                                                                                         "format":  "uuid"
+                                                                                                                     }
+                                                                                                      },
+                                                                                                      {
+                                                                                                          "name":  "projectId",
+                                                                                                          "in":  "query",
+                                                                                                          "schema":  {
+                                                                                                                         "type":  "string",
+                                                                                                                         "format":  "uuid"
+                                                                                                                     }
+                                                                                                      }
+                                                                                                  ],
+                                                                                   "responses":  {
+                                                                                                     "200":  {
+                                                                                                                 "description":  "OK",
+                                                                                                                 "content":  {
+                                                                                                                                 "application/json":  {
+                                                                                                                                                          "schema":  {
+                                                                                                                                                                         "$ref":  "#/components/schemas/RemoveInstanceResponse"
+                                                                                                                                                                     }
+                                                                                                                                                      }
+                                                                                                                             }
+                                                                                                             },
+                                                                                                     "400":  {
+                                                                                                                 "description":  "Bad Request",
+                                                                                                                 "content":  {
+                                                                                                                                 "application/json":  {
+                                                                                                                                                          "schema":  {
+                                                                                                                                                                         "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                                     }
+                                                                                                                                                      }
+                                                                                                                             }
+                                                                                                             },
+                                                                                                     "401":  {
+                                                                                                                 "description":  "Unauthorized",
+                                                                                                                 "content":  {
+                                                                                                                                 "application/json":  {
+                                                                                                                                                          "schema":  {
+                                                                                                                                                                         "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                                     }
+                                                                                                                                                      }
+                                                                                                                             }
+                                                                                                             },
+                                                                                                     "404":  {
+                                                                                                                 "description":  "Not Found",
+                                                                                                                 "content":  {
+                                                                                                                                 "application/json":  {
+                                                                                                                                                          "schema":  {
+                                                                                                                                                                         "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                                     }
+                                                                                                                                                      }
+                                                                                                                             }
+                                                                                                             },
+                                                                                                     "409":  {
+                                                                                                                 "description":  "Conflict",
+                                                                                                                 "content":  {
+                                                                                                                                 "application/json":  {
+                                                                                                                                                          "schema":  {
+                                                                                                                                                                         "$ref":  "#/components/schemas/ApiErrorResponse"
+                                                                                                                                                                     }
+                                                                                                                                                      }
+                                                                                                                             }
+                                                                                                             }
+                                                                                                 }
+                                                                               }
+                                                                }
+              },
+    "components":  {
+                       "schemas":  {
+                                       "ApiError":  {
+                                                        "type":  "object",
+                                                        "properties":  {
+                                                                           "code":  {
+                                                                                        "type":  "string",
+                                                                                        "nullable":  true
+                                                                                    },
+                                                                           "message":  {
+                                                                                           "type":  "string",
+                                                                                           "nullable":  true
+                                                                                       },
+                                                                           "correlationId":  {
+                                                                                                 "type":  "string",
+                                                                                                 "nullable":  true
+                                                                                             },
+                                                                           "details":  {
+                                                                                           "type":  "object",
+                                                                                           "additionalProperties":  {
+
+                                                                                                                    },
+                                                                                           "nullable":  true
+                                                                                       }
+                                                                       },
+                                                        "additionalProperties":  false
+                                                    },
+                                       "ApiErrorResponse":  {
+                                                                "type":  "object",
+                                                                "properties":  {
+                                                                                   "error":  {
+                                                                                                 "$ref":  "#/components/schemas/ApiError"
+                                                                                             }
+                                                                               },
+                                                                "additionalProperties":  false
+                                                            },
+                                       "CommandResponse":  {
+                                                               "type":  "object",
+                                                               "properties":  {
+                                                                                  "id":  {
+                                                                                             "type":  "string",
+                                                                                             "nullable":  true
+                                                                                         },
+                                                                                  "args":  {
+                                                                                               "type":  "object",
+                                                                                               "additionalProperties":  {
+                                                                                                                            "type":  "string"
+                                                                                                                        },
+                                                                                               "nullable":  true
+                                                                                           }
+                                                                              },
+                                                               "additionalProperties":  false
+                                                           },
+                                       "InstanceResponse":  {
+                                                                "type":  "object",
+                                                                "properties":  {
+                                                                                   "instanceId":  {
+                                                                                                      "type":  "string",
+                                                                                                      "format":  "uuid"
+                                                                                                  },
+                                                                                   "projectId":  {
+                                                                                                     "type":  "string",
+                                                                                                     "format":  "uuid"
+                                                                                                 },
+                                                                                   "definitionId":  {
+                                                                                                        "type":  "string",
+                                                                                                        "nullable":  true
+                                                                                                    },
+                                                                                   "name":  {
+                                                                                                "type":  "string",
+                                                                                                "nullable":  true
+                                                                                            },
+                                                                                   "state":  {
+                                                                                                 "type":  "string",
+                                                                                                 "nullable":  true
+                                                                                             },
+                                                                                   "stateVersion":  {
+                                                                                                        "type":  "integer",
+                                                                                                        "format":  "int32"
+                                                                                                    },
+                                                                                   "parameters":  {
+                                                                                                      "type":  "object",
+                                                                                                      "additionalProperties":  {
+                                                                                                                                   "type":  "number",
+                                                                                                                                   "format":  "double"
+                                                                                                                               },
+                                                                                                      "nullable":  true
+                                                                                                  }
+                                                                               },
+                                                                "additionalProperties":  false
+                                                            },
+                                       "ListDefinitionsResponse":  {
+                                                                       "type":  "object",
+                                                                       "properties":  {
+                                                                                          "definitions":  {
+                                                                                                              "type":  "array",
+                                                                                                              "items":  {
+                                                                                                                            "$ref":  "#/components/schemas/SimulatorDefinitionResponse"
+                                                                                                                        },
+                                                                                                              "nullable":  true
+                                                                                                          }
+                                                                                      },
+                                                                       "additionalProperties":  false
+                                                                   },
+                                       "ListInstancesResponse":  {
+                                                                     "type":  "object",
+                                                                     "properties":  {
+                                                                                        "instances":  {
+                                                                                                          "type":  "array",
+                                                                                                          "items":  {
+                                                                                                                        "$ref":  "#/components/schemas/InstanceResponse"
+                                                                                                                    },
+                                                                                                          "nullable":  true
+                                                                                                      }
+                                                                                    },
+                                                                     "additionalProperties":  false
+                                                                 },
+                                       "RegisterInstanceRequest":  {
+                                                                       "type":  "object",
+                                                                       "properties":  {
+                                                                                          "projectId":  {
+                                                                                                            "type":  "string",
+                                                                                                            "format":  "uuid"
+                                                                                                        },
+                                                                                          "definitionId":  {
+                                                                                                               "type":  "string",
+                                                                                                               "nullable":  true
+                                                                                                           },
+                                                                                          "name":  {
+                                                                                                       "type":  "string",
+                                                                                                       "nullable":  true
+                                                                                                   },
+                                                                                          "parameters":  {
+                                                                                                             "type":  "object",
+                                                                                                             "additionalProperties":  {
+                                                                                                                                          "type":  "number",
+                                                                                                                                          "format":  "double"
+                                                                                                                                      },
+                                                                                                             "nullable":  true
+                                                                                                         },
+                                                                                          "schemaVersion":  {
+                                                                                                                "type":  "string",
+                                                                                                                "nullable":  true
+                                                                                                            }
+                                                                                      },
+                                                                       "additionalProperties":  false
+                                                                   },
+                                       "RegisterInstanceResponse":  {
+                                                                        "type":  "object",
+                                                                        "properties":  {
+                                                                                           "instanceId":  {
+                                                                                                              "type":  "string",
+                                                                                                              "format":  "uuid"
+                                                                                                          },
+                                                                                           "state":  {
+                                                                                                         "type":  "string",
+                                                                                                         "nullable":  true
+                                                                                                     },
+                                                                                           "stateVersion":  {
+                                                                                                                "type":  "integer",
+                                                                                                                "format":  "int32"
+                                                                                                            },
+                                                                                           "projectConfigVersion":  {
+                                                                                                                        "type":  "integer",
+                                                                                                                        "format":  "int32"
+                                                                                                                    },
+                                                                                           "tags":  {
+                                                                                                        "type":  "array",
+                                                                                                        "items":  {
+                                                                                                                      "$ref":  "#/components/schemas/TagResponse"
+                                                                                                                  },
+                                                                                                        "nullable":  true
+                                                                                                    }
+                                                                                       },
+                                                                        "additionalProperties":  false
+                                                                    },
+                                       "RemoveInstanceResponse":  {
+                                                                      "type":  "object",
+                                                                      "properties":  {
+                                                                                         "instanceId":  {
+                                                                                                            "type":  "string",
+                                                                                                            "format":  "uuid"
+                                                                                                        },
+                                                                                         "projectConfigVersion":  {
+                                                                                                                      "type":  "integer",
+                                                                                                                      "format":  "int32"
+                                                                                                                  },
+                                                                                         "removedTagCount":  {
+                                                                                                                 "type":  "integer",
+                                                                                                                 "format":  "int32"
+                                                                                                             }
+                                                                                     },
+                                                                      "additionalProperties":  false
+                                                                  },
+                                       "SimulatorDefinitionResponse":  {
+                                                                           "type":  "object",
+                                                                           "properties":  {
+                                                                                              "definitionId":  {
+                                                                                                                   "type":  "string",
+                                                                                                                   "nullable":  true
+                                                                                                               },
+                                                                                              "name":  {
+                                                                                                           "type":  "string",
+                                                                                                           "nullable":  true
+                                                                                                       },
+                                                                                              "schemaVersion":  {
+                                                                                                                    "type":  "string",
+                                                                                                                    "nullable":  true
+                                                                                                                },
+                                                                                              "parameters":  {
+                                                                                                                 "type":  "object",
+                                                                                                                 "additionalProperties":  {
+                                                                                                                                              "type":  "number",
+                                                                                                                                              "format":  "double"
+                                                                                                                                          },
+                                                                                                                 "nullable":  true
+                                                                                                             },
+                                                                                              "tags":  {
+                                                                                                           "type":  "array",
+                                                                                                           "items":  {
+                                                                                                                         "$ref":  "#/components/schemas/TagResponse"
+                                                                                                                     },
+                                                                                                           "nullable":  true
+                                                                                                       },
+                                                                                              "commands":  {
+                                                                                                               "type":  "array",
+                                                                                                               "items":  {
+                                                                                                                             "$ref":  "#/components/schemas/CommandResponse"
+                                                                                                                         },
+                                                                                                               "nullable":  true
+                                                                                                           }
+                                                                                          },
+                                                                           "additionalProperties":  false
+                                                                       },
+                                       "TagResponse":  {
+                                                           "type":  "object",
+                                                           "properties":  {
+                                                                              "id":  {
+                                                                                         "type":  "string",
+                                                                                         "nullable":  true
+                                                                                     },
+                                                                              "type":  {
+                                                                                           "type":  "string",
+                                                                                           "nullable":  true
+                                                                                       },
+                                                                              "access":  {
+                                                                                             "type":  "string",
+                                                                                             "nullable":  true
+                                                                                         },
+                                                                              "unit":  {
+                                                                                           "type":  "string",
+                                                                                           "nullable":  true
+                                                                                       },
+                                                                              "min":  {
+                                                                                          "type":  "number",
+                                                                                          "format":  "double",
+                                                                                          "nullable":  true
+                                                                                      },
+                                                                              "max":  {
+                                                                                          "type":  "number",
+                                                                                          "format":  "double",
+                                                                                          "nullable":  true
+                                                                                      }
+                                                                          },
+                                                           "additionalProperties":  false
+                                                       }
+                                   }
+                   }
+}

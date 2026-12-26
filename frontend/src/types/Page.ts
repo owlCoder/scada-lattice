@@ -1,0 +1,15 @@
+export type Page =
+  | "login"
+  | "projects"
+  | "overview"
+  | "processes"
+  | "signals"
+  | "hmi-editor"
+  | "hmi-runtime"
+  | "trends"
+  | "alarms"
+  | "events"
+  | "scenarios"
+  | "settings"
+  | "members"
+  | "profile";

@@ -22,6 +22,75 @@ namespace ScadaLattice.Infrastructure.ProjectRepository.Postgres.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ScadaLattice.Domain.AccessControl.ProjectMembership", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer")
+                        .HasColumnName("role");
+
+                    b.HasKey("UserId", "ProjectId")
+                        .HasName("pk_project_memberships");
+
+                    b.HasIndex("ProjectId")
+                        .HasDatabaseName("ix_project_memberships_project_id");
+
+                    b.ToTable("project_memberships", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_project_memberships_role", "role IN (1, 2, 3, 4)");
+                        });
+                });
+
+            modelBuilder.Entity("ScadaLattice.Domain.AccessControl.User", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_users");
+
+                    b.ToTable("users", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_users_id", "char_length(id) > 0 AND id = btrim(id)");
+                        });
+                });
+
+            modelBuilder.Entity("ScadaLattice.Infrastructure.Authentication.UserCredentialRecord", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("password_hash");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_user_credentials");
+
+                    b.ToTable("user_credentials", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_credentials_hash", "char_length(password_hash) > 0");
+                        });
+                });
+
             modelBuilder.Entity("ScadaLattice.Infrastructure.ProjectIdempotency.Postgres.ProjectIdempotencyRecord", b =>
                 {
                     b.Property<string>("UserId")
@@ -175,6 +244,33 @@ namespace ScadaLattice.Infrastructure.ProjectRepository.Postgres.Migrations
 
                             t.HasCheckConstraint("ck_projects_updated_at", "updated_at >= created_at");
                         });
+                });
+
+            modelBuilder.Entity("ScadaLattice.Domain.AccessControl.ProjectMembership", b =>
+                {
+                    b.HasOne("ScadaLattice.Infrastructure.ProjectRepository.Postgres.ProjectRecord", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_project_memberships_projects");
+
+                    b.HasOne("ScadaLattice.Domain.AccessControl.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_project_memberships_users");
+                });
+
+            modelBuilder.Entity("ScadaLattice.Infrastructure.Authentication.UserCredentialRecord", b =>
+                {
+                    b.HasOne("ScadaLattice.Domain.AccessControl.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_credentials_users");
                 });
 
             modelBuilder.Entity("ScadaLattice.Infrastructure.ProjectRepository.Postgres.ProjectConfigVersionRecord", b =>

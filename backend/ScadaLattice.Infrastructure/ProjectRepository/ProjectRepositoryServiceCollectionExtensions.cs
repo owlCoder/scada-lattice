@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Domain.Project;
+using ScadaLattice.Infrastructure.AccessControl;
 using ScadaLattice.Infrastructure.ProjectRepository.InMemory;
 using ScadaLattice.Infrastructure.ProjectRepository.Postgres;
 
@@ -15,6 +17,9 @@ public static class ProjectRepositoryServiceCollectionExtensions
         services.AddSingleton<IProjectRepository, InMemoryProjectRepository>();
         services.AddSingleton<IUnitOfWork, InMemoryUnitOfWork>();
         services.AddSingleton<IProjectLookup, ProjectLookup>();
+        services.AddSingleton<InMemoryProjectMembershipRepository>();
+        services.AddSingleton<IProjectMembershipRepository>(sp => sp.GetRequiredService<InMemoryProjectMembershipRepository>());
+        services.AddSingleton<IInMemoryTransactionParticipant>(sp => sp.GetRequiredService<InMemoryProjectMembershipRepository>());
         return services;
     }
 
@@ -33,6 +38,7 @@ public static class ProjectRepositoryServiceCollectionExtensions
         services.AddScoped<IUnitOfWork, PostgresUnitOfWork>();
         services.AddScoped<ProjectDbTransactionAccessor>();
         services.AddScoped<IProjectLookup, ProjectLookup>();
+        services.AddScoped<IProjectMembershipRepository, PostgresProjectMembershipRepository>();
         return services;
     }
 
