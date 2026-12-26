@@ -3,6 +3,18 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { SimulatorDefinition, SimulatorInstance } from '../src/simulators/types.ts'
 
 const base = '/api/v1/simulators'
+const lifecycleBase = '/api/v1/instances/'
+
+// SC-03 lifecycle rules, the same table as SimulatorInstance.GetNextState on the backend.
+const transitions: Record<string, Partial<Record<string, string>>> = {
+  start: { READY: 'RUNNING' },
+  pause: { RUNNING: 'PAUSED' },
+  resume: { PAUSED: 'RUNNING' },
+  stop: { RUNNING: 'STOPPED', PAUSED: 'STOPPED' },
+  reset: { PAUSED: 'READY', STOPPED: 'READY', ERROR: 'READY' },
+}
+
+type DemoInstance = SimulatorInstance & { simulatedAtSeconds: number; runningSince?: number }
 
 // Ordered by definition id, as the backend catalog returns them.
 export const demoDefinitions: SimulatorDefinition[] = [{
@@ -59,8 +71,8 @@ function invalid(field: string) {
 }
 
 // In-memory stand-in for the SC-02 backend. Returns handle(method, url, body).
-export function createDemoSimulators() {
-  const instances: SimulatorInstance[] = []
+export function createDemoSimulators(now: () => number = Date.now) {
+  const instances: DemoInstance[] = []
   // One counter for all projects is enough for the demo; the demo project cards are not updated.
   let configVersion = 1
 
@@ -86,8 +98,8 @@ export function createDemoSimulators() {
     if (instances.some(item => item.projectId === projectId && item.name === name)) {
       return reject(409, 'CONFLICT', { domainCode: 'DUPLICATE_INSTANCE_NAME' })
     }
-    const instance: SimulatorInstance = {
-      instanceId: randomUUID(), projectId, definitionId: definition.definitionId, name, state: 'READY', stateVersion: 1, parameters,
+    const instance: DemoInstance = {
+      instanceId: randomUUID(), projectId, definitionId: definition.definitionId, name, state: 'READY', stateVersion: 1, parameters, simulatedAtSeconds: 0,
     }
     instances.push(instance)
     configVersion += 1
@@ -103,18 +115,52 @@ export function createDemoSimulators() {
     return { status: 200, body: { instanceId, projectConfigVersion: configVersion, removedTagCount: definition?.tags.length ?? 0 } }
   }
 
+  // Simulation time grows only while the instance runs, one simulated second per real second.
+  function simulatedAt(instance: DemoInstance) {
+    const running = instance.runningSince === undefined ? 0 : (now() - instance.runningSince) / 1000
+    return instance.simulatedAtSeconds + running
+  }
+
+  // What the list endpoint returns: the stored fields and the current simulation time.
+  function view(instance: DemoInstance) {
+    const { runningSince, ...shown } = instance
+    void runningSince
+    return { ...shown, simulatedAtSeconds: simulatedAt(instance) }
+  }
+
+  function lifecycle(instanceId: string, operation: string, projectId: string | null, body: unknown): Reply {
+    const next = transitions[operation]
+    if (!next) return reject(404, 'NOT_FOUND')
+    const expected = (body as { expectedStateVersion?: unknown } | undefined)?.expectedStateVersion
+    if (!Number.isInteger(expected) || (expected as number) < 1) return invalid('expectedStateVersion')
+    const instance = instances.find(item => item.instanceId === instanceId && item.projectId === projectId)
+    if (!instance) return reject(404, 'NOT_FOUND', { domainCode: 'INSTANCE_NOT_FOUND' })
+    if (instance.stateVersion !== expected) {
+      return reject(409, 'CONFLICT', { domainCode: 'STATE_VERSION_CONFLICT', expectedStateVersion: expected, actualStateVersion: instance.stateVersion })
+    }
+    const state = next[instance.state]
+    if (!state) return reject(409, 'CONFLICT', { domainCode: 'STATE_CONFLICT', state: instance.state, operation })
+    instance.simulatedAtSeconds = operation === 'reset' ? 0 : simulatedAt(instance)
+    instance.runningSince = state === 'RUNNING' ? now() : undefined
+    instance.state = state
+    instance.stateVersion += 1
+    return { status: 200, body: { instanceId, state, stateVersion: instance.stateVersion, simulatedAtSeconds: instance.simulatedAtSeconds } }
+  }
+
   return function handle(method: string, requestUrl: string, body?: unknown): Reply | undefined {
     const url = new URL(requestUrl, 'http://localhost')
     const projectId = url.searchParams.get('projectId')
     if (method === 'GET' && url.pathname === base + '/definitions') return { status: 200, body: { definitions: demoDefinitions } }
     if (method === 'GET' && url.pathname === base + '/instances') {
-      const list = instances.filter(item => item.projectId === projectId).sort((a, b) => a.name.localeCompare(b.name))
+      const list = instances.filter(item => item.projectId === projectId).sort((a, b) => a.name.localeCompare(b.name)).map(view)
       return { status: 200, body: { instances: list } }
     }
     if (method === 'POST' && url.pathname === base + '/instances') return register(body)
     if (method === 'DELETE' && url.pathname.startsWith(base + '/instances/')) {
       return remove(decodeURIComponent(url.pathname.slice((base + '/instances/').length)), projectId)
     }
+    const operation = url.pathname.startsWith(lifecycleBase) ? url.pathname.slice(lifecycleBase.length).split('/') : undefined
+    if (method === 'POST' && operation?.length === 2) return lifecycle(decodeURIComponent(operation[0]), operation[1], projectId, body)
     return undefined
   }
 }
@@ -123,7 +169,7 @@ export function createDemoSimulators() {
 export function simulatorsMiddleware() {
   const handle = createDemoSimulators()
   return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-    if (!req.url?.startsWith(base + '/')) return next()
+    if (!req.url?.startsWith(base + '/') && !req.url?.startsWith(lifecycleBase)) return next()
     let reply: Reply | undefined
     try {
       const chunks: Buffer[] = []

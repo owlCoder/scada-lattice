@@ -63,3 +63,33 @@ it('rejects requests that break the contract rules', () => {
   expect(duplicate.status).toBe(409)
   expect(duplicate.details.domainCode).toBe('DUPLICATE_INSTANCE_NAME')
 })
+
+
+it('runs the SC-03 lifecycle with version checks and a clock that moves only while running', () => {
+  let clock = 1_000_000
+  const handle = createDemoSimulators(() => clock)
+  const id = call(handle, 'POST', instancesUrl, request()).data.instanceId
+  const op = (operation: string, expectedStateVersion: unknown, projectId = 'project-1') =>
+    handle('POST', '/api/v1/instances/' + id + '/' + operation + '?projectId=' + projectId, { expectedStateVersion })!
+  const listed = () => (handle('GET', instancesUrl + '?projectId=project-1')!.body as { instances: { state: string; stateVersion: number; simulatedAtSeconds: number }[] }).instances[0]
+
+  expect(op('start', 1).body).toMatchObject({ state: 'RUNNING', stateVersion: 2, simulatedAtSeconds: 0 })
+  clock += 30_000
+  expect(listed()).toMatchObject({ state: 'RUNNING', stateVersion: 2, simulatedAtSeconds: 30 })
+
+  expect(op('pause', 2).body).toMatchObject({ state: 'PAUSED', stateVersion: 3, simulatedAtSeconds: 30 })
+  clock += 60_000
+  expect(listed().simulatedAtSeconds).toBe(30)
+
+  const stale = op('resume', 2)
+  expect(stale.status).toBe(409)
+  expect((stale.body as { error: { details: { domainCode: string } } }).error.details.domainCode).toBe('STATE_VERSION_CONFLICT')
+  const wrongState = op('start', 3)
+  expect(wrongState.status).toBe(409)
+  expect((wrongState.body as { error: { details: { domainCode: string } } }).error.details.domainCode).toBe('STATE_CONFLICT')
+  expect(op('start', 3, 'project-2').status).toBe(404)
+  expect(op('start', 0).status).toBe(400)
+
+  expect(op('reset', 3).body).toMatchObject({ state: 'READY', stateVersion: 4, simulatedAtSeconds: 0 })
+  expect(listed()).toMatchObject({ state: 'READY', stateVersion: 4, simulatedAtSeconds: 0 })
+})
