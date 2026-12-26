@@ -18,7 +18,7 @@ Handler zavisi samo od portova. Ne poznaje HTTP, bazu, SC-12 ni SC-09 implementa
 
 | Port | Šta daje handleru | Implementira |
 | --- | --- | --- |
-| `ILifecycleAuthorizationPort` | da li korisnik sme lifecycle operacije u projektu | SC-12 adapter |
+| `ILifecycleAuthorizationPort` | da li korisnik sme lifecycle operacije u projektu | SC-12 adapter `LifecycleAuthorizationPort` |
 | `ILifecycleAuditPort` | upis jednog audit događaja | SC-09 adapter |
 | `ILifecycleInstanceStore` | čitanje instance u projektu i uslovni upis po verziji | član 4 |
 | `ISimulationRuntime` | ključ po instanci i primena promene na živi model | član 3 |
@@ -35,7 +35,15 @@ Lifecycle operacije menjaju izvršavanje procesa, pa po radnom dogovoru koriste 
 | administrator | ne sme (403); administracija ne zaobilazi domenska pravila |
 | nije član projekta | 404 |
 
-**Dogovor:** izbor prava (`CommandExecute` ili posebno lifecycle pravo) i pitanje ko sme Reset potvrđuju tim i SC-12.
+Pravo proverava adapter `LifecycleAuthorizationPort` (`backend/ScadaLattice.Application/AccessControl/`), po istom obrascu kao SC-01 port `ProjectAuthorizationPort`. On pita SC-12 `ProjectAuthorizer` za `CommandExecute` i prevodi odgovor:
+
+| SC-12 `ProjectAccess` | `LifecycleAccess` | HTTP |
+| --- | --- | --- |
+| `Allowed` | `Allowed` | nastavlja se |
+| `NotAMember` (nije član ili projekat ne postoji) | `NotMember` | 404 |
+| `InsufficientRole` | `Forbidden` | 403 |
+
+Uloga se čita pri svakom zahtevu, pa promenjena ili oduzeta uloga važi već od sledećeg zahteva. Ako se pravo za lifecycle kasnije promeni (npr. posebno pravo za Reset), menja se samo ovaj adapter.
 
 Autorizacija se proverava na serveru za svaki zahtev. Skrivanje dugmeta u GUI-ju nije kontrola pristupa (9.2, SC-12).
 
@@ -104,7 +112,7 @@ Pravilo za čitaoca audita glasi: **`FAILED` sa popunjenim `NewState` znači da 
 | --- | --- | --- |
 | nema identiteta | DENIED | `UNAUTHENTICATED` |
 | nije član / nema pravo | DENIED | `FORBIDDEN` |
-| instanca ne postoji | FAILED | `NOT_FOUND` |
+| instanca ne postoji | FAILED | `INSTANCE_NOT_FOUND` |
 | nedozvoljen prelaz | FAILED | `STATE_CONFLICT` |
 | stara verzija | FAILED | `STATE_VERSION_CONFLICT` |
 | nevažeća verzija | FAILED | `INSTANCE_INVALID` |
@@ -141,27 +149,27 @@ Pravila:
 | redosled upis → model i oporavak | prvo uslovni upis, pa model; pri grešci modela zapis se vraća | članovi 3 i 4 |
 | vraćanje zapisa ne uspe | zapis i model ostaju neusklađeni do oporavka; slučaj je vidljiv u auditu (`FAILED` + `NewState`), ali se oporavak ne radi automatski | član 4 |
 | čitanje van ključa | čitalac koji ne koristi ključ može kratko videti novo stanje pre vraćanja | članovi 3 i 4 |
-| izbor prava za lifecycle | `CommandExecute` (samo operator) | tim, SC-12 |
+| posebno pravo za Reset | sada isto kao ostale operacije, `CommandExecute` (samo operator) | tim, SC-12 |
 
-Pravi adapteri još nisu na `sc03`: SC-09 adapter za lifecycle audit je na grani SC-09 tima, a SC-12 adapter za prava čeka spajanje SC-12. Do tada postoje razvojne zamene u `backend/ScadaLattice.Infrastructure/Development/`:
+### Registracija u aplikaciji
 
-| Klasa | Port | Ponašanje |
+Lifecycle registruje `AddSimulatorLifecycle` (`backend/ScadaLattice.Adapters/Simulation/`): handler, runtime, store, worker i publisher telemetrije.
+
+| Port | Implementacija u aplikaciji | Gde se registruje |
 | --- | --- | --- |
-| `DevelopmentLifecycleAuthorizationPort` | `ILifecycleAuthorizationPort` | svakom pozivaocu vraća `Allowed` (allow-all), beleži pozive |
-| `DevelopmentLifecycleAuditPort` | `ILifecycleAuditPort` | događaje čuva samo u memoriji procesa; gube se pri gašenju |
+| `ILifecycleAuthorizationPort` | **`LifecycleAuthorizationPort` (SC-12), u svim okruženjima** | `AddScadaAuthorization()`: `RemoveAll` + `AddScoped`, isto kao SC-01 port |
+| `ILifecycleAuditPort` | `DevelopmentLifecycleAuditPort` (samo u memoriji) dok SC-09 adapter ne uđe u `sc03`; van Development nije registrovan | `AddDevelopmentLifecyclePorts()`, samo u Development, sa `TryAddSingleton` |
 
-Pravila registracije:
+`AddScadaAuthorization()` uklanja allow-all zamenu `DevelopmentLifecycleAuthorizationPort` gde god da je registrovana, pa ni u Development okruženju viewer više ne može da pokrene, pauzira, zaustavi ni resetuje instancu. Za ručno testiranje lifecycle operacija treba se prijaviti kao korisnik sa ulogom operator (u demo podacima `sc12-operator` u projektu A). Klasa `DevelopmentLifecycleAuthorizationPort` ostaje samo za testove.
 
-- **Samo u Development okruženju.** Allow-all autorizacija van njega bi svakom prijavljenom korisniku dala pravo na Start, Stop i Reset, a audit bi se gubio.
-- **`TryAddSingleton`**, da pravi SC-09 i SC-12 adapteri registrovani pre njih ostanu na snazi.
-
-Registraciju handlera, runtime-a, store-a i ovih zamena radi član 4 (Jelena) pri integraciji. Do tada lifecycle endpointi u aplikaciji nisu operativni.
+SC-09 adapter za lifecycle audit postoji na grani SC-09 tima. Dok ne uđe u `sc03`, audit lifecycle operacija u Development okruženju čuva se samo u memoriji procesa, a van Development okruženja aplikacija ne može da napravi handler, jer audit port nije registrovan.
 
 ## Testovi
 
 | Klasa | Pokriva |
 | --- | --- |
 | `LifecycleAuthorizationTests` | identitet, članstvo, pravo, greška porta, odbijanje bez efekta |
+| `LifecycleSc12AuthorizationTests` | SC-12 adapter nad demo članstvima: samo operator sme, viewer dobija 403 bez promene stanja i verzije, greška članstava se prosleđuje, `AddScadaAuthorization()` zamenjuje allow-all zamenu |
 | `LifecycleServiceTests` | pet operacija, konflikti, verzije, izolacija, runtime greška, konkurentni upis |
 | `LifecycleAuditTests` | jedan događaj po zahtevu, polja, razlozi, bez tajni, usklađenost sa SC-09 |
 
