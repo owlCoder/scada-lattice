@@ -164,6 +164,12 @@ const paths: Record<string, React.ReactNode> = {
   ),
   close: <path d="m6 6 12 12M18 6 6 18" />,
   check: <path d="m5 12 4 4L19 6" />,
+  reset: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+      <path d="M3 4v5h5" />
+    </>
+  ),
 };
 
 export default function Icon({ name, size = 18 }: IconProps) {

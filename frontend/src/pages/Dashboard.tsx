@@ -8,6 +8,7 @@ import OverviewPage from "./OverviewPage";
 import { useNavigate } from "react-router-dom";
 import type { ScadaProject } from "../models/projects/ScadaProject";
 import EventsPage from "../events/EventsPage";
+import ProcessesPage from "../processes/ProcessesPage";
 import { clearSession } from "../auth/session";
 
 const pages: Partial<Record<Page, React.ComponentType>> = {     // later extract to a separate file and import it here
@@ -50,6 +51,8 @@ export default function Dashboard() {
             <main className={sideBar ? "main-content main-content--standalone" : "main-content"}>
                 {page === "projects" ? (
                     <AllProjectsPage setSelectedProject={setSelectedProject} onOpenProject={() => setPage("overview")} />
+                ) : page === "processes" ? (
+                    <ProcessesPage projectName={selectedProject?.name} />
                 ) : (
                     <CurrentPage />
                 )}
