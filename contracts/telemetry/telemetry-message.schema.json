@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "telemetry-message.schema.json",
+  "title": "SCADALattice telemetry message, schema version 1.0",
+  "description": "One reading of one tag, sent to telemetry intake (specification 7.1). The type, unit and range of the value depend on the tag, so intake checks them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "projectId", "instanceId", "tagId", "value", "quality", "sequence", "simulatedAtSeconds"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "projectId": { "type": "string", "format": "uuid" },
+    "instanceId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Source of the tag: the simulator instance."
+    },
+    "tagId": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,63}$",
+      "description": "Text key of the tag within its source, for example level. Not the UUID of the tag."
+    },
+    "value": {
+      "type": ["number", "boolean", "null"],
+      "description": "Null only for a BAD reading. An integer tag takes a number without a fraction or exponent."
+    },
+    "unit": {
+      "type": ["string", "null"],
+      "description": "Must equal the unit of the tag. Left out or null for a tag without a unit."
+    },
+    "quality": {
+      "enum": ["GOOD", "UNCERTAIN", "BAD"],
+      "description": "STALE is decided by the platform and is not accepted from a source."
+    },
+    "sequence": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 },
+    "simulatedAtSeconds": { "type": "number", "minimum": 0 },
+    "receivedAt": { "description": "Accepted and ignored: the platform sets the receive time." }
+  },
+  "if": { "properties": { "value": { "type": "null" } } },
+  "then": { "properties": { "quality": { "const": "BAD" } } }
+}
