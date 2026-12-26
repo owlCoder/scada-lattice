@@ -28,6 +28,6 @@ export function ProjectHistory({ id }: { id: string }) {
       <strong>v{entry.version} · {entry.reason}</strong>
       <small>{entry.changedBy} · <time dateTime={entry.occurredAt}>{new Date(entry.occurredAt).toUTCString()}</time></small>
     </li>)}</ol>
-    <p>Instance and permission data are unavailable.</p>
+    <p>Instance data are unavailable.</p>
   </>
 }

@@ -70,7 +70,7 @@ public sealed class LifecycleAuditTests
     [InlineData("unauthenticated", "DENIED", "UNAUTHENTICATED")]
     [InlineData("not-member", "DENIED", "FORBIDDEN")]
     [InlineData("forbidden", "DENIED", "FORBIDDEN")]
-    [InlineData("missing-instance", "FAILED", "NOT_FOUND")]
+    [InlineData("missing-instance", "FAILED", "INSTANCE_NOT_FOUND")]
     [InlineData("disallowed-transition", "FAILED", "STATE_CONFLICT")]
     [InlineData("stale-version", "FAILED", "STATE_VERSION_CONFLICT")]
     [InlineData("runtime-unavailable", "FAILED", "DEPENDENCY_UNAVAILABLE")]

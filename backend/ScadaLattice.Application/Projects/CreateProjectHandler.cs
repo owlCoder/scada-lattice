@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using ScadaLattice.Application.Abstractions;
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Domain.Project;
 
@@ -18,6 +19,7 @@ public sealed class CreateProjectHandler
     private readonly ICorrelationContext _correlation;
     private readonly TimeProvider _timeProvider;
     private readonly IProjectIdempotencyPort _idempotency;
+    private readonly IProjectMembershipRepository? _memberships;
 
     public CreateProjectHandler(
         IProjectRepository repository,
@@ -26,7 +28,8 @@ public sealed class CreateProjectHandler
         IProjectAuditPort audit,
         ICorrelationContext correlation,
         TimeProvider timeProvider,
-        IProjectIdempotencyPort idempotency)
+        IProjectIdempotencyPort idempotency,
+        IProjectMembershipRepository? memberships = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUser = currentUser ?? throw new ArgumentNullException(nameof(currentUser));
@@ -35,6 +38,8 @@ public sealed class CreateProjectHandler
         _correlation = correlation ?? throw new ArgumentNullException(nameof(correlation));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _idempotency = idempotency ?? throw new ArgumentNullException(nameof(idempotency));
+        // SC-12: the author becomes the project's administrator. Optional, so SC-01 also runs on its own.
+        _memberships = memberships;
     }
 
     public async Task<CreateProjectResult> HandleAsync(
@@ -109,6 +114,7 @@ public sealed class CreateProjectHandler
             origin: ProjectConfigChangeReason.Created);
 
         await _repository.SaveAsync(project, ProjectConfigVersions.NotStored, cancellationToken);
+        await _memberships.GrantCreatorAdministratorAsync(userId, project.Id, cancellationToken);
         return new CreateProjectResult(project.Id, project.ConfigVersion);
     }
 

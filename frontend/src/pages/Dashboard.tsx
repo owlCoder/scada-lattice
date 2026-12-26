@@ -7,9 +7,12 @@ import AllProjectsPage from "./AllProjectsPage";
 import OverviewPage from "./OverviewPage";
 import { useNavigate } from "react-router-dom";
 import type { ScadaProject } from "../models/projects/ScadaProject";
+import EventsPage from "../events/EventsPage";
+import { clearSession } from "../auth/session";
 
 const pages: Partial<Record<Page, React.ComponentType>> = {     // later extract to a separate file and import it here
     overview: OverviewPage,
+    events: EventsPage,
 };
 
 export default function Dashboard() {
@@ -24,7 +27,7 @@ export default function Dashboard() {
 
     const navigatePage = (nextPage: Page) => {
         if (nextPage === "login") {
-            // clear user authentication state here (from local storage) localStorage.removeItem("authToken");
+            clearSession();
             navigate("/"); // redirect to login page
             return;
         }

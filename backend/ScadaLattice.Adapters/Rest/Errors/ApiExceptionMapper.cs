@@ -1,9 +1,12 @@
+using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Application.Simulators;
+using ScadaLattice.Domain.AccessControl;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Simulators;
 using ScadaLattice.Domain.Tags;
+using ScadaLattice.Domain.Audit;
 
 namespace ScadaLattice.Adapters.Rest.Errors;
 
@@ -39,9 +42,13 @@ public static class ApiExceptionMapper
                 StatusCodes.Status404NotFound, "NOT_FOUND",
                 "Project was not found.", correlationId),
 
-            SimulatorInstanceNotFoundException => Error(
+            UserNotFoundException => Error(
                 StatusCodes.Status404NotFound, "NOT_FOUND",
-                "Simulator instance was not found.", correlationId),
+                "User was not found.", correlationId),
+
+            InvalidProjectRoleException => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                "Project role is invalid.", correlationId),
 
             InvalidProjectNameException invalidName => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
@@ -106,14 +113,6 @@ public static class ApiExceptionMapper
 
             ImportTooLargeException tooLarge => ImportTooLarge(correlationId, tooLarge.MaxBytes),
 
-            BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
-                ImportTooLarge(correlationId, maxBytes: null),
-
-            ProjectTransferException transferError => Error(
-                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
-                transferError.Message, correlationId,
-                TransferDetails(transferError)),
-
             InvalidInstanceException invalidId
                 when invalidId.Field is "projectId" or "instanceId" => Error(
                     StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
@@ -161,10 +160,61 @@ public static class ApiExceptionMapper
                     ["actualStateVersion"] = conflict.ActualStateVersion
                 }),
 
+            InvalidInstanceException invalidInstance => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                "The simulator instance request is invalid.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = invalidInstance.Code,
+                    ["field"] = invalidInstance.Field,
+                    [invalidInstance.Field] = new[] { invalidInstance.Message }
+                }),
+
+            DuplicateInstanceNameException duplicateInstance => Error(
+                StatusCodes.Status409Conflict, "CONFLICT",
+                "The project already has an instance with this name.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = duplicateInstance.Code,
+                    ["name"] = new[] { "The project already has an instance with this name." }
+                }),
+
+            SimulatorInstanceNotFoundException instanceNotFound => Error(
+                StatusCodes.Status404NotFound, "NOT_FOUND",
+                "Simulator instance was not found.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = instanceNotFound.Code }),
+
+            UnsupportedSimulatorSchemaVersionException unsupportedSimulatorSchema => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The schema version is not supported.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = unsupportedSimulatorSchema.Code,
+                    ["supportedVersions"] = new[] { unsupportedSimulatorSchema.SupportedVersion }
+                }),
+
+            SimulatorException simulatorError => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                "The operation violates a simulator rule.", correlationId,
+                new Dictionary<string, object?> { ["domainCode"] = simulatorError.Code }),
+            BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
+                ImportTooLarge(correlationId, maxBytes: null),
+
+            ProjectTransferException transferError => Error(
+                StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
+                transferError.Message, correlationId,
+                TransferDetails(transferError)),
+           
             TagException tagError => Error(
                 StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
                 "The operation violates a tag rule.", correlationId,
                 new Dictionary<string, object?> { ["domainCode"] = tagError.Code }),
+
+            // The message names the filter and its rule. It never repeats the submitted value.
+            InvalidAuditQueryException invalidAuditQuery => Error(
+                StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                invalidAuditQuery.Message, correlationId,
+                new Dictionary<string, object?> { ["reasonCode"] = invalidAuditQuery.Code }),
 
             BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",

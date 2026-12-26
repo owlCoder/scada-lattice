@@ -201,5 +201,8 @@ public class InstanceRegistrationTagsTests
 
         public Task<bool> ExistsByNameAsync(Guid projectId, string name, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+        
+        public Task<bool> RemoveAsync(Guid projectId, Guid instanceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
     }
 }

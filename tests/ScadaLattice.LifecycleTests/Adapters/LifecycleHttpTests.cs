@@ -234,7 +234,7 @@ public sealed class LifecycleHttpTests
         {
             401 => new UnauthenticatedException(),
             403 => new ForbiddenException(),
-            404 => new SimulatorInstanceNotFoundException(),
+            404 => new SimulatorInstanceNotFoundException(Guid.NewGuid()),
             503 => new DependencyUnavailableException(),
             500 => new InvalidOperationException("Internal test details."),
             _ => throw new ArgumentOutOfRangeException(nameof(status))
