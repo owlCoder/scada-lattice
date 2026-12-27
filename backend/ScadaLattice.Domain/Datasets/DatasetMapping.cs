@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Text;
 using ScadaLattice.Domain.Tags;
 
 namespace ScadaLattice.Domain.Datasets;
@@ -63,9 +64,17 @@ public sealed class DatasetMapping
                 continue;
             }
 
-            if (!unsafeColumns.Contains(column))
+            if (!IsUnsafeName(column))
             {
                 CheckInHeader(column, path, headerCounts, issues);
+            }
+            else if (!unsafeColumns.Contains(column))
+            {
+                issues.Add(Error(
+                    MappingIssueCodes.InvalidColumnName,
+                    null,
+                    $"{path}.column",
+                    $"A column name must not be longer than {MaxColumnNameLength} characters or contain control or invisible characters."));
             }
 
             switch (mapping.Role)
@@ -172,7 +181,7 @@ public sealed class DatasetMapping
 
     private static bool IsUnsafeName(string column) =>
         column.Length > MaxColumnNameLength
-        || column.Any(c => char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format);
+        || column.EnumerateRunes().Any(r => Rune.IsControl(r) || Rune.GetUnicodeCategory(r) == UnicodeCategory.Format);
 
     private static void CheckInHeader(
         string column,
