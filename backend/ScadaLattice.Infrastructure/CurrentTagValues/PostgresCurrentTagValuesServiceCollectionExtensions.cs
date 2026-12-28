@@ -45,6 +45,7 @@ public static class PostgresCurrentTagValuesServiceCollectionExtensions
         services.AddSingleton<ICurrentTagValueStore>(provider =>
             ActivatorUtilities.CreateInstance<AuditedCurrentTagValueStore>(
                 provider, provider.GetRequiredService<PostgresCurrentTagValueStore>()));
+        services.TryAddSingleton<StepSequenceTracker>();
         services.TryAddScoped<TagReadingRecorder>();
         services.AddStaleTagMonitor();
         return services;

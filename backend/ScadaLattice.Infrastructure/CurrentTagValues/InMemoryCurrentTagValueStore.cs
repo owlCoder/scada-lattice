@@ -43,7 +43,7 @@ public sealed class InMemoryCurrentTagValueStore : ICurrentTagValueStore
             {
                 _values[reading.TagId] = current is not null && StaleRule.IsFrozen(current.Reading, reading)
                     ? current.Repeat(reading)
-                    : CurrentTagValue.Of(reading);
+                    : CurrentTagValue.Of(reading, current);
             }
 
             return Task.FromResult(outcome);

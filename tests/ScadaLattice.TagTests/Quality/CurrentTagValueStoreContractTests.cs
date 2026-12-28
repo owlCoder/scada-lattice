@@ -167,6 +167,46 @@ public abstract class CurrentTagValueStoreContractTests
     }
 
     [Fact]
+    public async Task A_bad_value_is_shown_but_does_not_overwrite_the_last_reliable_value()
+    {
+        await Store.ApplyAsync(Level(sequence: 10));
+        var bad = Unreliable(sequence: 11, TagValue.Float(250), TagQuality.Bad, receivedAfterSeconds: 1);
+
+        await Store.ApplyAsync(bad);
+
+        var current = await Store.GetAsync(ProjectId, _level.Id);
+        Assert.Equal(bad, current!.Reading);
+        Assert.Equal(TagQuality.Bad, current.Quality);
+        Assert.Equal(new ReliableTagValue(TagValue.Float(52.5), TagExamples.ReceivedAt), current.LastReliable);
+    }
+
+    [Fact]
+    public async Task The_last_reliable_value_survives_missing_and_uncertain_values_and_stale()
+    {
+        await Store.ApplyAsync(Level(sequence: 10));
+        await Store.ApplyAsync(Unreliable(sequence: 11, null, TagQuality.Bad, receivedAfterSeconds: 1));
+        await Store.ApplyAsync(Unreliable(sequence: 12, TagValue.Float(60), TagQuality.Uncertain, receivedAfterSeconds: 2));
+        await Store.MarkStaleAsync(ProjectId, _level.Id, expectedMeasuredAt: TagExamples.ReceivedAt.AddSeconds(2));
+
+        var current = await Store.GetAsync(ProjectId, _level.Id);
+        Assert.Equal(TagQuality.Stale, current!.Quality);
+        Assert.Equal(new ReliableTagValue(TagValue.Float(52.5), TagExamples.ReceivedAt), current.LastReliable);
+    }
+
+    [Fact]
+    public async Task A_new_good_value_replaces_the_last_reliable_value()
+    {
+        await Store.ApplyAsync(Level(sequence: 10));
+        await Store.ApplyAsync(Unreliable(sequence: 11, null, TagQuality.Bad, receivedAfterSeconds: 1));
+
+        await Store.ApplyAsync(Level(sequence: 12, receivedAfterSeconds: 2));
+
+        Assert.Equal(
+            new ReliableTagValue(TagValue.Float(52.5), TagExamples.ReceivedAt.AddSeconds(2)),
+            (await Store.GetAsync(ProjectId, _level.Id))!.LastReliable);
+    }
+
+    [Fact]
     public async Task A_value_of_another_project_behaves_as_missing()
     {
         await Store.ApplyAsync(Level(sequence: 10));
@@ -182,6 +222,15 @@ public abstract class CurrentTagValueStoreContractTests
             _level,
             TagValue.Float(52.5),
             TagQuality.Good,
+            sequence,
+            simulatedAtSeconds: sequence,
+            receivedAt: TagExamples.ReceivedAt.AddSeconds(receivedAfterSeconds));
+
+    private TagReading Unreliable(long sequence, TagValue? value, TagQuality quality, double receivedAfterSeconds) =>
+        TagExamples.Reading(
+            _level,
+            value,
+            quality,
             sequence,
             simulatedAtSeconds: sequence,
             receivedAt: TagExamples.ReceivedAt.AddSeconds(receivedAfterSeconds));

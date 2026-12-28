@@ -7,11 +7,13 @@ namespace ScadaLattice.Domain.Tags.Quality;
 /// </summary>
 public sealed record CurrentTagValue
 {
-    private CurrentTagValue(TagReading reading, TagQuality quality, DateTimeOffset measuredAt)
+    private CurrentTagValue(
+        TagReading reading, TagQuality quality, DateTimeOffset measuredAt, ReliableTagValue? lastReliable)
     {
         Reading = reading;
         Quality = quality;
         MeasuredAt = measuredAt;
+        LastReliable = quality == TagQuality.Good ? new ReliableTagValue(reading.Value!, measuredAt) : lastReliable;
     }
 
     public TagReading Reading { get; }
@@ -24,11 +26,19 @@ public sealed record CurrentTagValue
     /// </summary>
     public DateTimeOffset MeasuredAt { get; }
 
+    /// <summary>
+    /// The last GOOD value, or null when there was none. A BAD or UNCERTAIN reading is shown at once, but it does not
+    /// overwrite this value (SC-S5). While the quality is GOOD, it is the current value itself.
+    /// </summary>
+    public ReliableTagValue? LastReliable { get; }
+
     /// <summary>A new measurement, with its own quality.</summary>
-    public static CurrentTagValue Of(TagReading reading)
+    /// <param name="reading">The new measurement.</param>
+    /// <param name="previous">The value it replaces, whose last reliable value is kept, or null for the first one.</param>
+    public static CurrentTagValue Of(TagReading reading, CurrentTagValue? previous = null)
     {
         ArgumentNullException.ThrowIfNull(reading);
-        return new CurrentTagValue(reading, reading.Quality, reading.ReceivedAt);
+        return new CurrentTagValue(reading, reading.Quality, reading.ReceivedAt, previous?.LastReliable);
     }
 
     /// <summary>
@@ -39,9 +49,9 @@ public sealed record CurrentTagValue
     {
         ArgumentNullException.ThrowIfNull(reading);
         var quality = Quality == TagQuality.Stale ? TagQuality.Stale : reading.Quality;
-        return new CurrentTagValue(reading, quality, MeasuredAt);
+        return new CurrentTagValue(reading, quality, MeasuredAt, LastReliable);
     }
 
     /// <summary>The same value, shown as stale. The reading, with its own quality, is kept.</summary>
-    public CurrentTagValue AsStale() => new(Reading, TagQuality.Stale, MeasuredAt);
+    public CurrentTagValue AsStale() => new(Reading, TagQuality.Stale, MeasuredAt, LastReliable);
 }

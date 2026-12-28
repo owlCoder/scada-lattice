@@ -27,6 +27,7 @@ public static class CurrentTagValuesServiceCollectionExtensions
         services.TryAddSingleton<ITagReadingHistory, DevelopmentTagReadingHistory>();
 
         // Scoped, so it also fits a scoped adapter; a singleton caller opens a scope for each step.
+        services.TryAddSingleton<StepSequenceTracker>();
         services.TryAddScoped<TagReadingRecorder>();
         return services.AddStaleTagMonitor();
     }
