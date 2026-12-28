@@ -204,4 +204,50 @@ public sealed class ProjectMembersHttpTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, leaveNow.StatusCode);
         Assert.False((await MembersAsync(A, "sc12-engineer")).ContainsKey("sc12-admin"));
     }
+
+    private IReadOnlyList<AccessControlAuditEvent> AuditEvents =>
+        ((DevelopmentAccessControlAuditPort)_factory.Services.GetRequiredService<IAccessControlAuditPort>()).Events;
+
+    [Fact]
+    public async Task A_viewers_role_change_denied_by_the_policy_is_audited_once()
+    {
+        using var response = await AssignAsync("sc12-viewer", A, "sc12-operator", "Administrator");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var denial = Assert.Single(AuditEvents);
+        Assert.Equal(AccessControlAuditActions.UserRoleAssign, denial.Action);
+        Assert.Equal(AccessControlAuditOutcomes.Denied, denial.Outcome);
+        Assert.Equal("FORBIDDEN", denial.Reason);
+        Assert.Equal("sc12-viewer", denial.ActorId);
+        Assert.Equal(A, denial.ProjectId);
+        Assert.Equal("sc12-operator", denial.ResourceId);
+        Assert.Equal(response.Headers.GetValues("X-Correlation-ID").Single(), denial.CorrelationId);
+        Assert.Equal("Operator", (await MembersAsync(A))["sc12-operator"]);
+        AccessControlAuditRules.AssertAllValid(AuditEvents);
+    }
+
+    [Fact]
+    public async Task A_member_removal_without_a_token_is_audited_without_an_actor()
+    {
+        using var response = await RemoveAsync(null, A, "sc12-viewer");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var denial = Assert.Single(AuditEvents);
+        Assert.Equal(AccessControlAuditActions.UserMemberRemove, denial.Action);
+        Assert.Equal("UNAUTHENTICATED", denial.Reason);
+        Assert.Null(denial.ActorId);
+        Assert.Equal("sc12-viewer", denial.ResourceId);
+        AccessControlAuditRules.AssertAllValid(AuditEvents);
+    }
+
+    [Fact]
+    public async Task An_allowed_role_change_is_audited_once_by_the_service_only()
+    {
+        using var response = await AssignAsync("sc12-admin", A, "sc12-viewer", "Operator");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var change = Assert.Single(AuditEvents);
+        Assert.Equal(AccessControlAuditOutcomes.Succeeded, change.Outcome);
+        AccessControlAuditRules.AssertAllValid(AuditEvents);
+    }
 }
