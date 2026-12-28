@@ -28,7 +28,18 @@ public static class CurrentTagValuesServiceCollectionExtensions
 
         // Scoped, so it also fits a scoped adapter; a singleton caller opens a scope for each step.
         services.TryAddScoped<TagReadingRecorder>();
-        services.AddHostedService<StaleTagMonitor>();
-        return services;
+        return services.AddStaleTagMonitor();
+    }
+
+    /// <summary>
+    /// Registers the stale check. The number 30 in a configuration file is read as 30 days, which would turn the check
+    /// off without any error, so a limit of a day or more stops the application at startup.
+    /// </summary>
+    internal static IServiceCollection AddStaleTagMonitor(this IServiceCollection services)
+    {
+        services.AddOptions<StaleTagOptions>().Validate(
+            options => options.FreshnessLimit < TimeSpan.FromDays(1),
+            "The freshness limit must be shorter than one day. Write it as hh:mm:ss, for example 00:00:30.");
+        return services.AddHostedService<StaleTagMonitor>();
     }
 }

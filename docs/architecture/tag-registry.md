@@ -115,11 +115,11 @@ services.AddInMemoryTagRegistry();   // ITagRegistry i ITagLookup (ista instanca
 services.AddTagsConfigSection();     // sekcija "tags"; posle sekcije instanci, pre sekcije ekrana
 ```
 
-**Obe registracije važe samo za InMemory granu.** Postgres registar tagova još ne postoji i čeka člana 4. Uz Postgres skladište projekata memorijski tagovi ne bi ušli u transakciju baze, pa bi neuspeli uvoz ili kopiranje ostavio tagove. Postgres grana zato za sada ne registruje ni registar ni sekciju.
+**Obe registracije važe samo za InMemory granu.** U Postgres grani registar registruje `AddPostgresTagRegistry` (vidi `tag-storage.md`). Uz Postgres skladište projekata memorijski tagovi ne bi ušli u transakciju baze, pa bi neuspeli uvoz ili kopiranje ostavio tagove. Sekcija `"tags"` se u Postgres grani još ne registruje, jer SC-02 za sada čuva instance samo u memoriji.
 
 `AddTagsConfigSection` baca `InvalidOperationException` ako `ITagRegistry` nije registrovan pre nje. Dvostruki poziv nema efekta.
 
-**`ITagRegistry` za sada postoji samo kao InMemory, pa registracija u `Program.cs` čeka Postgres registar tagova (član 4).** To važi i za SC-02: `RegisterInstanceHandler` sada traži `SimulatorTagRegistrar`, a on `ITagRegistry`. Ko bude registrovao SC-02 u `Program.cs`, registruje i tagove: danas je to `AddInMemoryTagRegistry`, koji daje i `ITagRegistry` i `SimulatorTagRegistrar`. Danas `Program.cs` ne registruje ni SC-02 ni SC-04, pa se ništa ne kvari.
+SC-02 zavisi od ove registracije: `RegisterInstanceHandler` traži `SimulatorTagRegistrar`, a on `ITagRegistry`. Oba daju i `AddInMemoryTagRegistry` i `AddPostgresTagRegistry`.
 
 ## Sekcija `"tags"` (izvoz, uvoz, kopiranje)
 
@@ -178,7 +178,7 @@ JSON Schema 2020-12 podataka sekcije je `contracts/project-export/sections/tags.
 
 - Svaki tag dobija `idMap.Map("tag", id)`, a izvor dobija `idMap.Map("instance", sourceId)` za simulator, odnosno `idMap.Map("dataset", sourceId)` za CSV. `Key` i ostali atributi ostaju isti, pa telemetrija nove instance pronalazi novi tag po istom ključu.
 - Svi tagovi se upisuju jednim `ITagRegistry.AddAsync`, dakle sve ili ništa.
-- Sekcija **ne otvara transakciju.** Radi u transakciji pozivaoca. U memoriji je `InMemoryTagStore` učesnik u `InMemoryUnitOfWork`, pa neuspeli uvoz ili kopiranje vraća i tagove. Buduća Postgres implementacija registra ulazi u istu transakciju preko `ProjectDbTransactionAccessor`; sekcija ne zna za skladište.
+- Sekcija **ne otvara transakciju.** Radi u transakciji pozivaoca. U memoriji je `InMemoryTagStore` učesnik u `InMemoryUnitOfWork`, pa neuspeli uvoz ili kopiranje vraća i tagove. Postgres implementacija registra ulazi u istu transakciju preko `ProjectDbTransactionAccessor`; sekcija ne zna za skladište.
 - Sekcija ne menja `ConfigVersion` ni izvornog ni odredišnog projekta.
 
 ### Izvor
@@ -262,7 +262,7 @@ dotnet test tests/ScadaLattice.TagTests
 ```
 
 - `Domain/`: pravila ključa, definicije, opsega, vrednosti, očitavanja i tokena, bez baze i weba.
-- `Registry/TagRegistryContractTests`: ugovor registra. `InMemoryTagRegistryTests` ga pokreće nad memorijom, a buduća Postgres implementacija nasleđuje isti skup (ARH-05).
+- `Registry/TagRegistryContractTests`: ugovor registra. `InMemoryTagRegistryTests` ga pokreće nad memorijom, a `PostgresTagRegistryTests` isti skup nad Postgresom (ARH-05).
 - `Registry/InMemoryTagTransactionTests` i `TagRegistryRegistrationTests`: vraćanje tagova kroz `InMemoryUnitOfWork` i registracija servisa.
 - `Transfer/`: sekcija `"tags"`:
   - izvoz;

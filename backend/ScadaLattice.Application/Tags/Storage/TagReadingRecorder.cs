@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using ScadaLattice.Application.Tags.Telemetry;
 using ScadaLattice.Domain.Tags;
 using ScadaLattice.Domain.Tags.Quality;
 
@@ -14,11 +16,16 @@ public sealed class TagReadingRecorder
 
     private readonly ITagReadingHistory _history;
     private readonly ICurrentTagValueStore _currentValues;
+    private readonly ILogger<TagReadingRecorder> _logger;
 
-    public TagReadingRecorder(ITagReadingHistory history, ICurrentTagValueStore currentValues)
+    public TagReadingRecorder(
+        ITagReadingHistory history,
+        ICurrentTagValueStore currentValues,
+        ILogger<TagReadingRecorder> logger)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _currentValues = currentValues ?? throw new ArgumentNullException(nameof(currentValues));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
@@ -36,16 +43,62 @@ public sealed class TagReadingRecorder
     }
 
     /// <summary>
+    /// Records what intake returned for one simulation step: the accepted readings are stored and the rejected ones are
+    /// logged, so a wrong type or an unknown tag never disappears without a trace. One log entry per step, because
+    /// a broken source repeats the same mistake every second.
+    /// </summary>
+    public Task RecordStepAsync(
+        IReadOnlyCollection<TelemetryIntakeResult> results,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        var rejections = results.Where(result => !result.IsAccepted).Select(result => result.Rejection!).ToList();
+        if (rejections.Count > 0)
+        {
+            _logger.LogWarning(
+                "{Rejected} of {Total} readings from source {SourceId} at sequence {Sequence} were rejected: {Reasons}.",
+                rejections.Count,
+                results.Count,
+                rejections[0].SourceId,
+                rejections[0].Sequence,
+                string.Join(", ", rejections.Select(rejection => $"{rejection.TagKey ?? rejection.Field} {rejection.Code}")));
+        }
+
+        return RecordStepAsync(
+            results.Where(result => result.IsAccepted).Select(result => result.Reading!).ToList(), cancellationToken);
+    }
+
+    /// <summary>
     /// Records the accepted readings of one simulation step, one per tag. Different tags do not depend on each other,
     /// so several are recorded at the same time; one by one, the network wait alone would exceed NF-SC-02.
-    /// When one fails the call fails, and recording the whole step again is safe.
+    /// Late readings are logged. When one fails the call fails, and recording the whole step again is safe.
     /// </summary>
-    public Task RecordStepAsync(IReadOnlyCollection<TagReading> readings, CancellationToken cancellationToken = default)
+    public async Task RecordStepAsync(
+        IReadOnlyCollection<TagReading> readings,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(readings);
-        return Parallel.ForEachAsync(
+        var late = 0;
+        await Parallel.ForEachAsync(
             readings,
             new ParallelOptions { MaxDegreeOfParallelism = MaxParallelReadings, CancellationToken = cancellationToken },
-            async (reading, token) => await RecordAsync(reading, token).ConfigureAwait(false));
+            async (reading, token) =>
+            {
+                if (await RecordAsync(reading, token).ConfigureAwait(false) == ReadingOrderOutcome.HistoryOnly)
+                {
+                    Interlocked.Increment(ref late);
+                }
+            }).ConfigureAwait(false);
+
+        if (late > 0)
+        {
+            var first = readings.First();
+            _logger.LogWarning(
+                "{Late} of {Total} readings from source {SourceId} at sequence {Sequence} are older than the current value and went to history only.",
+                late,
+                readings.Count,
+                first.SourceId,
+                first.Sequence);
+        }
     }
 }

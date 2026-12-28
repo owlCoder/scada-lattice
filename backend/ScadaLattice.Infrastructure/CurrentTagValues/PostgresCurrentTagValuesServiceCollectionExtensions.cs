@@ -46,7 +46,7 @@ public static class PostgresCurrentTagValuesServiceCollectionExtensions
             ActivatorUtilities.CreateInstance<AuditedCurrentTagValueStore>(
                 provider, provider.GetRequiredService<PostgresCurrentTagValueStore>()));
         services.TryAddScoped<TagReadingRecorder>();
-        services.AddHostedService<StaleTagMonitor>();
+        services.AddStaleTagMonitor();
         return services;
     }
 }
