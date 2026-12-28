@@ -9,6 +9,7 @@ using ScadaLattice.Domain.Tags;
 using ScadaLattice.Domain.Tags.Quality;
 using ScadaLattice.Infrastructure.AuditRepository;
 using ScadaLattice.Infrastructure.CurrentTagValues;
+using ScadaLattice.Infrastructure.TagRegistry;
 using ScadaLattice.TagTests.Support;
 
 namespace ScadaLattice.TagTests.Storage;
@@ -20,6 +21,7 @@ public sealed class CurrentTagValuesRegistrationTests
     {
         await using var provider = Build(HostServices().AddInMemoryCurrentTagValues());
         var level = TagExamples.Level();
+        await provider.GetRequiredService<ITagRegistry>().AddAsync(new[] { level });
         var reading = TagExamples.Reading(level, TagValue.Float(52.5));
 
         using (var scope = provider.CreateScope())
@@ -67,7 +69,8 @@ public sealed class CurrentTagValuesRegistrationTests
         new ServiceCollection()
             .AddOptions()
             .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
-            .AddInMemoryAuditRepository();
+            .AddInMemoryAuditRepository()
+            .AddInMemoryTagRegistry();
 
     private static ServiceProvider Build(IServiceCollection services) =>
         services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });

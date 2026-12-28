@@ -51,7 +51,7 @@ izvor → TelemetryIntake (član 2) → TagReadingRecorder → 1. ITagReadingHis
 - **`ApplyAsync` prvo zaključa red taga**, pa red trenutne vrednosti. Red taga postoji i pre prvog očitavanja, zato ni dva istovremena prva očitavanja ne mogu da se preskoče.
 - **`MarkStaleAsync` je jedan uslovni `UPDATE`** po `measured_at`, pa novo merenje nikad ne ostane `STALE`.
 - **Poslednja pouzdana vrednost je u istom redu**, u kolonama `reliable_*`, pa je upisuje ista transakcija kao i trenutnu vrednost.
-- **Uklanjanje taga briše i njegovu trenutnu vrednost** (`ON DELETE CASCADE`). Očitavanje uklonjenog taga daje `TagNotFoundException`.
+- **Uklanjanje taga briše i njegovu trenutnu vrednost** (`ON DELETE CASCADE`). Očitavanje uklonjenog taga daje `TagNotFoundException`. U memoriji isto obezbeđuje `RegisteredTagValueStore`, pa uklonjen simulator ne ostavlja ni vrednosti ni `STALE` događaje.
 - **Vreme simulacije se čuva u tikovima od 100 ns** (`bigint`). Zaokruživanje bi moglo novo merenje da prikaže kao ponovljeno. Vremena prijema su `timestamptz`, sa tačnošću od 1 mikrosekunde.
 - **Telemetrija nije izmena konfiguracije**, pa upis ne ide u transakciju projekta i svaki poziv ima svoj kontekst.
 - **Opterećenje (NF-SC-02):** test šalje 10 sekundi telemetrije za 100 tagova, od prijema do trenutne vrednosti, i mora da završi za manje od 10 sekundi. Proverava i da je svako očitavanje stiglo do istorije tačno jednom. Jedno po jedno očitavanje, uz mrežu od 2 ms po upitu (Docker na Windowsu), to ne postiže.
@@ -84,7 +84,7 @@ builder.Services.AddInMemoryCurrentTagValues();
 builder.Services.Configure<StaleTagOptions>(builder.Configuration.GetSection("TagQuality"));
 ```
 
-`AddInMemoryCurrentTagValues` registruje trenutne vrednosti, `TagReadingRecorder` i `StaleTagMonitor`. Pre toga mora da bude registrovano audit skladište (`AddAuditStorage`).
+`AddInMemoryCurrentTagValues` registruje trenutne vrednosti, `TagReadingRecorder` i `StaleTagMonitor`. Pre toga moraju da budu registrovani registar tagova (`AddInMemoryTagRegistry`) i audit skladište (`AddAuditStorage`).
 
 U Postgres grani, posle `AddPostgresProjectRepository`:
 
@@ -137,7 +137,6 @@ await recorder.RecordStepAsync(results, cancellationToken);
 2. **Povratak iz `STALE` se ne beleži u audit.** Vidi se iz sledećeg očitavanja u istoriji.
 3. **Pogrešno veliki `sequence`.** Posle njega očitavanja sa manjim brojem idu samo u istoriju (4.3), pa tag ostaje na staroj vrednosti i posle roka postaje `STALE`. Takva očitavanja se vide u logu.
 4. **Nema API-ja za trenutne vrednosti.** Treba da se dogovori sa SC-05.
-5. U memoriji trenutna vrednost ostaje i posle brisanja instance, ali njen tag više ne može da se pronađe.
 
 ## Testovi
 
