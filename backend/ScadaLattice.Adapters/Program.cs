@@ -12,12 +12,14 @@ using ScadaLattice.Application.Authentication;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Infrastructure.Authentication;
+using ScadaLattice.Infrastructure.CurrentTagValues;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.Infrastructure.SimulatorRegistry;
 using ScadaLattice.Infrastructure.TagRegistry;
+using ScadaLattice.Infrastructure.Telemetry;
 using ScadaLattice.Infrastructure.AuditRepository;
 using ScadaLattice.Application.Audit;
 using ScadaLattice.Adapters.Audit;
@@ -68,6 +70,9 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     // Project export, import and copy carry instances first and their tags second.
     builder.Services.AddInstancesConfigSection();
     builder.Services.AddTagsConfigSection();
+    // SC-04: telemetry intake, then history and current value of every accepted reading, and the stale check.
+    builder.Services.AddTelemetryIntake();
+    builder.Services.AddInMemoryCurrentTagValues();
     builder.Services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
