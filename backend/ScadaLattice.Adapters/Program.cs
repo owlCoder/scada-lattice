@@ -11,13 +11,17 @@ using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Authentication;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Application.Tags.Quality;
+using ScadaLattice.Application.Tags.Storage;
 using ScadaLattice.Infrastructure.Authentication;
+using ScadaLattice.Infrastructure.CurrentTagValues;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectIdempotency.InMemory;
 using ScadaLattice.Infrastructure.ProjectIdempotency.Postgres;
 using ScadaLattice.Infrastructure.ProjectRepository;
 using ScadaLattice.Infrastructure.SimulatorRegistry;
 using ScadaLattice.Infrastructure.TagRegistry;
+using ScadaLattice.Infrastructure.Telemetry;
 using ScadaLattice.Infrastructure.AuditRepository;
 using ScadaLattice.Application.Audit;
 using ScadaLattice.Adapters.Audit;
@@ -60,7 +64,7 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
 
     builder.Services.AddInMemoryProjectRepository();
     builder.Services.AddSingleton<IProjectIdempotencyPort, InMemoryProjectIdempotencyPort>();
-    // SC-02 and SC-04 have in-memory stores only, so they are wired next to the in-memory project store.
+    // SC-02 has an in-memory store only, so it is wired with the SC-04 tags next to the in-memory project store.
     // With PostgreSQL project storage the simulator operations are not available yet.
     builder.Services.AddInMemoryTagRegistry();
     builder.Services.AddInMemorySimulatorRegistry();
@@ -68,6 +72,11 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     // Project export, import and copy carry instances first and their tags second.
     builder.Services.AddInstancesConfigSection();
     builder.Services.AddTagsConfigSection();
+    // SC-04: telemetry intake, then history and current value of every accepted reading, and the stale check.
+    builder.Services.AddTelemetryIntake();
+    builder.Services.AddInMemoryCurrentTagValues();
+    builder.Services.Configure<StaleTagOptions>(builder.Configuration.GetSection("TagQuality"));
+    builder.Services.AddScoped<GetCurrentTagsHandler>();
     builder.Services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))
@@ -81,6 +90,8 @@ else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnor
     }
 
     builder.Services.AddPostgresProjectRepository(connectionString);
+    // SC-04: tags share the connection and the transaction of the project.
+    builder.Services.AddPostgresTagRegistry();
     builder.Services.AddScoped<IProjectIdempotencyPort, PostgresProjectIdempotencyPort>();
     builder.Services.AddScoped<ICredentialStore, PostgresCredentialStore>();
 }

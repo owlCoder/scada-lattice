@@ -134,15 +134,15 @@ public class TagsConfigSectionImportTests
     {
         var originals = TagExamples.Tank().Concat(TagExamples.Tank(sourceKind: TagSourceKind.Csv)).ToList();
         await _registry.AddAsync(originals);
-        var transfer = new ProjectTransferService(new IProjectConfigSection[] { _section }, TimeProvider.System);
+        var transfer = new ProjectTransferService(new IProjectConfigSection[] { new InstancesStub(_registry), _section }, TimeProvider.System);
 
         var snapshot = await transfer.CreateSnapshotAsync(Project(TagExamples.ProjectId));
         var document = ProjectExportDocumentReader.Read(ProjectExportDocumentWriter.Write(snapshot));
         transfer.Validate(document);
         await transfer.ImportAsync(document, Destination);
 
-        var section = Assert.Single(document.Sections);
-        Assert.Equal(("tags", "1.0"), (section.Name, section.Version));
+        var section = Assert.Single(document.Sections, item => item.Name == "tags");
+        Assert.Equal("1.0", section.Version);
         var imported = await _registry.ListAsync(Destination);
         Assert.Equal(
             originals.Select(Shape).OrderBy(shape => shape, StringComparer.Ordinal),
@@ -151,11 +151,28 @@ public class TagsConfigSectionImportTests
     }
 
     [Fact]
+    public async Task Tags_without_their_simulator_instance_are_rejected_and_nothing_is_written()
+    {
+        await _registry.AddAsync(TagExamples.Tank());
+        var transfer = new ProjectTransferService(
+            new IProjectConfigSection[] { new InstancesStub(_registry), _section },
+            TimeProvider.System);
+        var snapshot = await transfer.CreateSnapshotAsync(Project(TagExamples.ProjectId));
+        var withoutInstances = snapshot with { Sections = snapshot.Sections.Where(item => item.Name == "tags").ToList() };
+
+        var exception = await Assert.ThrowsAsync<DanglingReferenceException>(() =>
+            transfer.ImportAsync(withoutInstances, Destination));
+
+        Assert.Equal(("tags", "instance"), (exception.Section, exception.Kind));
+        Assert.Empty(await _registry.ListAsync(Destination));
+    }
+
+    [Fact]
     public async Task A_failed_import_unit_of_work_leaves_no_tags_in_the_destination()
     {
         await _registry.AddAsync(TagExamples.Tank());
         var transfer = new ProjectTransferService(
-            new IProjectConfigSection[] { _section, new FailingSection() },
+            new IProjectConfigSection[] { new InstancesStub(_registry), _section, new FailingSection() },
             TimeProvider.System);
         var unitOfWork = new InMemoryUnitOfWork(_projectStore, new IInMemoryTransactionParticipant[] { _tagStore });
         var snapshot = await transfer.CreateSnapshotAsync(Project(TagExamples.ProjectId));
@@ -179,7 +196,7 @@ public class TagsConfigSectionImportTests
         await _registry.AddAsync(originals);
         var copy = new ProjectConfigurationCopyService(
             repository,
-            new ProjectTransferService(new IProjectConfigSection[] { _section }, TimeProvider.System));
+            new ProjectTransferService(new IProjectConfigSection[] { new InstancesStub(_registry), _section }, TimeProvider.System));
 
         await copy.CopyAsync(source.Id, destination.Id);
 

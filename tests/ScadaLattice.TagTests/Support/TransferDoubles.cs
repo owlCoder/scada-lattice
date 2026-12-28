@@ -88,6 +88,49 @@ internal sealed class RecordingTagRegistry : ITagRegistry
 }
 
 /// <summary>
+/// Stands in for the SC-02 instance section: declares the simulator instances that own the tags of the project.
+/// </summary>
+internal sealed class InstancesStub : IProjectConfigSection
+{
+    private readonly ITagRegistry _registry;
+
+    public InstancesStub(ITagRegistry registry)
+    {
+        _registry = registry;
+    }
+
+    public string Name => "instances";
+
+    public string Version => "1.0";
+
+    public async Task<JsonElement> ExportAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        var tags = await _registry.ListAsync(projectId, null, cancellationToken);
+        var ids = tags.Where(tag => tag.SourceKind == TagSourceKind.Simulator).Select(tag => tag.SourceId).Distinct();
+        return JsonSerializer.SerializeToElement(new { instances = ids });
+    }
+
+    public SectionManifest Describe(JsonElement data) => new(
+        Ids(data).Select(id => new ConfigReference("instance", id.ToString("D"))).ToList(),
+        Array.Empty<ConfigReference>(),
+        Array.Empty<Guid>(),
+        Array.Empty<SectionIssue>());
+
+    public Task ImportAsync(Guid destinationProjectId, JsonElement data, IIdMap idMap, CancellationToken cancellationToken = default)
+    {
+        foreach (var id in Ids(data))
+        {
+            idMap.Map("instance", id);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static IEnumerable<Guid> Ids(JsonElement data) =>
+        data.GetProperty("instances").EnumerateArray().Select(id => id.GetGuid());
+}
+
+/// <summary>
 /// A section registered after "tags" that fails on import, so the tags are already written when the transfer fails.
 /// </summary>
 internal sealed class FailingSection : IProjectConfigSection

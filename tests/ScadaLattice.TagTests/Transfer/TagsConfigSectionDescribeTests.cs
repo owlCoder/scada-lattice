@@ -17,7 +17,7 @@ public class TagsConfigSectionDescribeTests
     private readonly TagsConfigSection _section = new(new ThrowingTagRegistry());
 
     [Fact]
-    public void Describe_declares_every_tag_and_references_nothing()
+    public void Describe_declares_every_tag_and_references_its_simulator_once()
     {
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
@@ -30,8 +30,18 @@ public class TagsConfigSectionDescribeTests
         Assert.Equal(
             new[] { new ConfigReference("tag", first.ToString("D")), new ConfigReference("tag", second.ToString("D")) },
             manifest.DeclaredIds);
-        Assert.Empty(manifest.References);
+        Assert.Equal(new[] { new ConfigReference("instance", TagExamples.InstanceA.ToString("D")) }, manifest.References);
         Assert.Empty(manifest.ProjectReferences);
+    }
+
+    /// <summary>No section declares CSV datasets yet, so a reference to one would reject every import.</summary>
+    [Fact]
+    public void Describe_does_not_reference_a_csv_source()
+    {
+        var manifest = _section.Describe(Data(Tag(sourceKind: "csv", sourceId: TagExamples.CsvDataset.ToString("D"))));
+
+        Assert.Empty(manifest.Issues);
+        Assert.Empty(manifest.References);
     }
 
     [Fact]
