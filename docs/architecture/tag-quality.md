@@ -1,0 +1,158 @@
+# Kvalitet i redosled očitavanja
+
+Deo SC-04, član 3. Pokriva pravilo redosleda (4.3), trenutnu vrednost taga, kvalitet `STALE` (6.1, 6.2, SC-S2, AT-SC-07) i zamrznut senzor (6.3, SC-10).
+
+Ovaj deo ne prima telemetriju (član 2) i ne čuva istoriju niti trenutne vrednosti u bazi (član 4). Radi nad `TagReading` i `TagQuality` iz `tag-registry.md`.
+
+## Gde je kod
+
+| Šta | Mesto |
+| --- | --- |
+| pravila, trenutna vrednost, port | `backend/ScadaLattice.Domain/Tags/Quality/` |
+| pozadinska provera i njena podešavanja | `backend/ScadaLattice.Application/Tags/Quality/` |
+| memorijska trenutna vrednost | `backend/ScadaLattice.Infrastructure/CurrentTagValues/` |
+| testovi | `tests/ScadaLattice.TagTests/Quality/` |
+
+## Pravilo redosleda
+
+`ReadingOrderRule.Decide(current, incoming)` poredi `Sequence` novog očitavanja sa trenutnim očitavanjem istog taga:
+
+| Ishod | Kada | Šta se dešava |
+| --- | --- | --- |
+| `Current` | taga još nema ili je `Sequence` veći | očitavanje postaje trenutna vrednost |
+| `HistoryOnly` | `Sequence` je manji | zakasnelo; ide samo u istoriju i ne menja trenutnu vrednost |
+| `Duplicate` | `Sequence` je isti | ponovljena poruka; ništa se ne menja |
+
+Očitavanja različitih tagova se ne porede (`ArgumentException`).
+
+## Trenutna vrednost
+
+`CurrentTagValue` ima tri dela:
+
+| Svojstvo | Sadržaj |
+| --- | --- |
+| `Reading` | očitavanje koje je pobedilo po pravilu redosleda, sa svojim kvalitetom |
+| `Quality` | kvalitet za prikaz: kvalitet očitavanja ili `STALE` |
+| `MeasuredAt` | stvarno UTC vreme kada je platforma **prvi put** primila ovo merenje |
+
+Pravi se samo preko tri metode, pa kvalitet ne može biti ništa osim kvaliteta očitavanja ili `STALE`:
+
+- `CurrentTagValue.Of(reading)`: novo merenje; `MeasuredAt = reading.ReceivedAt`.
+- `current.Repeat(reading)`: nova poruka koja ponavlja staro merenje; `MeasuredAt` ostaje isti, a vrednost koja je već `STALE` ostaje `STALE`.
+- `current.AsStale()`: ista vrednost, prikazana kao `STALE`; `Reading` i njegov kvalitet ostaju sačuvani.
+
+## Ponovljeno merenje (zamrznut senzor)
+
+`StaleRule.IsFrozen(current, incoming)`: poruka sa većim `Sequence` čije vreme očitavanja (`SimulatedAt`) nije veće od prethodnog očitavanja **istog taga** ponavlja staro merenje.
+
+- Takva poruka postaje trenutna vrednost, ali preko `Repeat`, pa zadržava starost merenja. Zamrznut senzor zato stari kao utihli izvor i posle roka postaje `STALE`, iako poruke stižu. Tako zastarelo očitavanje ne može da se prikaže kao važeći nov podatak (4.3, „Kvalitet telemetrije”).
+- Ponavljanje **nije odmah** `STALE`. CSV reprodukcija (SC-11) uzima `SimulatedAt` iz vremena reda, a dva reda mogu imati isto vreme.
+- Nepromenjena vrednost sa novijim vremenom nije zamrznuta: rezervoar koji miruje zadržava nivo, a to je važeće novo merenje.
+- Porede se samo očitavanja istog taga, pa tag koji se šalje retko nikad ne sudi po bržem tagu.
+
+## STALE
+
+`StaleRule.IsStale(value, now, freshnessLimit)` je pravilo iz 6.2, `reading_age > freshness_limit`:
+
+```text
+value.Quality != STALE  &&  now - value.MeasuredAt > freshnessLimit
+```
+
+- Granica je stroga: vrednost stara tačno koliko i rok je još sveža.
+- `STALE` dobija vrednost bilo kog kvaliteta, pa i `BAD`. AT-SC-07 traži `STALE` kad se simulator odvoji. Kvalitet `BAD` ostaje sačuvan u `Reading.Quality`.
+- Novo merenje (`Of`) briše `STALE`. Zakasnelo ili ponovljeno očitavanje ga ne briše.
+
+## Port `ICurrentTagValueStore`
+
+| Operacija | Ponašanje |
+| --- | --- |
+| `GetAsync(projectId, tagId)` | trenutna vrednost ili `null`; tag drugog projekta ponaša se kao da ne postoji |
+| `ListAsync()` | sve trenutne vrednosti svih projekata, za pozadinsku proveru |
+| `ApplyAsync(reading)` | primeni pravilo redosleda i upiši, **u jednom atomskom koraku**; ponovljeno merenje upisuje preko `Repeat`; vraća `ReadingOrderOutcome` |
+| `MarkStaleAsync(projectId, tagId, expectedMeasuredAt)` | označi `STALE` samo ako vrednost i dalje nosi merenje sa tim `MeasuredAt` |
+
+`MarkStaleAsync` poredi `MeasuredAt`, a ne `Sequence`:
+
+- Novo merenje koje stigne tokom provere ima novi `MeasuredAt`, pa ostaje netaknuto.
+- Ponavljanje starog merenja ima isti `MeasuredAt`, pa se ipak označi. Zamrznut senzor koji šalje češće nego što traje jedna provera zato ne može da izbegne `STALE`.
+- Dva merenja sa istim vremenom prijema su iste starosti, pa je označavanje oba ispravno.
+
+`InMemoryCurrentTagValueStore` drži jedan `lock` oko svake operacije.
+
+## Pozadinska provera (AT-SC-07)
+
+`StaleTagMonitor` je `BackgroundService`. Na svaki interval pročita sve vrednosti i označi one za koje važi `StaleRule.IsStale`. Tako utihli izvor ili zamrznut senzor postaju `STALE` bez ijedne nove poruke.
+
+| `StaleTagOptions` | Podrazumevano | Značenje |
+| --- | --- | --- |
+| `FreshnessLimit` | 30 s | `freshness_limit` iz 6.2 |
+| `CheckInterval` | 5 s | koliko često se proverava; vrednost postaje `STALE` najkasnije `FreshnessLimit + CheckInterval` posle merenja |
+
+- Oba moraju biti pozitivna, inače aplikacija pada pri pokretanju.
+- Svaki prolaz uzima `ICurrentTagValueStore` u **svom scope-u**. Zato radi i sa store-om registrovanim kao scoped (`DbContext`), koji se nikad ne drži dok aplikacija radi.
+- Neuspeo prolaz se loguje (`LogError`) i ponavlja na sledećem intervalu. To važi i za `OperationCanceledException` iz isteklog upita.
+- Pri gašenju aplikacije monitor se tiho završava, šta god prekinuti prolaz bacio.
+- `CheckOnceAsync()` je jedan prolaz, za testove.
+
+## Registracija (član 4)
+
+`Program.cs` još ništa od ovoga ne registruje, isto kao registar tagova. Čeka se Postgres skladište člana 4:
+
+```csharp
+builder.Services.AddSingleton<ICurrentTagValueStore, InMemoryCurrentTagValueStore>(); // kasnije Postgres
+builder.Services.AddHostedService<StaleTagMonitor>();
+// po potrebi: builder.Services.Configure<StaleTagOptions>(builder.Configuration.GetSection("TagQuality"));
+```
+
+Postgres implementacija:
+
+- nasleđuje `CurrentTagValueStoreContractTests`, kao što `InMemoryCurrentTagValueStoreTests` radi nad memorijom;
+- čuva `MeasuredAt` kao posebnu kolonu, pored očitavanja i prikazanog kvaliteta;
+- `ApplyAsync` radi atomski: provera redosleda i upis u jednoj naredbi ili pod zaključanim redom (`SELECT ... FOR UPDATE`), da starije očitavanje ne prepiše novije kad stignu istovremeno;
+- `MarkStaleAsync` je jedan uslovni `UPDATE ... WHERE tag_id = @tagId AND project_id = @projectId AND measured_at = @expectedMeasuredAt`;
+- sme biti scoped.
+
+## Dogovori za druge
+
+**Član 2 (prijem telemetrije)**
+1. Za svako prihvaćeno očitavanje poziva `ICurrentTagValueStore.ApplyAsync`. Ishod `HistoryOnly` znači samo istorija.
+2. `ReceivedAt` postavlja platforma pri prijemu, istim satom (`TimeProvider`) koji koristi monitor.
+
+**SC-03 (životni ciklus instance)**
+1. `sequence` mora rasti za svaki tag jedne instance.
+2. Pretpostavka je da pauzirana instanca ne šalje poruke (pauza zaustavlja vreme simulacije, SC-03). Ako ih ipak šalje sa istim vremenom simulacije, posle roka postaju `STALE`.
+
+**SC-11 (CSV reprodukcija)**
+1. Replay u grani `sc11-marija` šalje poruku `STALE` sa istim `sequence` kao poslednji red, pa je pravilo redosleda tretira kao `Duplicate`. Tag ipak postaje `STALE` preko pozadinske provere.
+
+**SC-06 (interlock)**
+1. SC-06 (grana `sc06`) ima svoj port `ICurrentTagValues` i svoj `CurrentTagValue(Value, Quality)`, a veruje samo `GOOD`. Adapter između njihovog porta i `ICurrentTagValueStore` mora da prepiše `CurrentTagValue.Quality`, a **ne** `Reading.Quality`. Inače bi `STALE` vrednost izgledala kao `GOOD`.
+
+## Poznata ograničenja
+
+1. **Reset instance.** Posle reseta `sequence` kreće od nule, pa nove poruke ostaju `HistoryOnly` dok ne pređu stari broj. Treba ga rešiti u integraciji sa SC-03: obrisati trenutne vrednosti izvora pri resetu ili dodati oznaku pokretanja u poruku. Ni jedno ni drugo specifikacija za sada ne predviđa.
+2. **Vreme simulacije koje ide unazad.** Ako vreme ide 10, 5, pa 8 uz rastući `sequence`, poruka sa vremenom 8 računa se kao novo merenje. To se dešava samo kod već neispravnog izvora.
+3. **Zamrznut senzor** se prepoznaje po tome što se vreme očitavanja ne pomera. Senzor koji šalje istu vrednost uz novo vreme nije zamrznut po ovom pravilu (vidi „Ponovljeno merenje”).
+
+## Testovi
+
+```bash
+dotnet test tests/ScadaLattice.TagTests --filter "FullyQualifiedName~Quality"
+```
+
+- `ReadingOrderRuleTests`: tri ishoda redosleda, novije `BAD` očitavanje koje postaje trenutno i očitavanja različitih tagova.
+- `CurrentTagValueTests`: `Of`, `Repeat` i `AsStale`, uključujući `STALE` → `BAD` → `GOOD` ponavljanje.
+- `StaleRuleTests`: granica roka (29, 30 i 31 s), `BAD` i `UNCERTAIN` postaju `STALE`, starost ponavljanja i četiri slučaja `IsFrozen`.
+- `CurrentTagValueStoreContractTests`: ugovor porta. `InMemoryCurrentTagValueStoreTests` ga pokreće nad memorijom, a Postgres implementacija nasleđuje isti skup. Pokriva:
+  - redosled, uključujući 100 istovremenih upisa;
+  - označavanje `STALE` i proveru `MeasuredAt`;
+  - ponovljeno merenje;
+  - granicu projekta.
+- `StaleTagMonitorTests`, sa `FakeTimeProvider`:
+  - utihli izvor i zamrznut senzor koji i dalje šalje;
+  - redovi CSV-a sa istim vremenom;
+  - `BAD` koji postaje `STALE`;
+  - trke sa novim merenjem i ponavljanjem tokom provere;
+  - neuspeo prolaz koji se loguje;
+  - gašenje aplikacije;
+  - registracija kroz DI sa scoped store-om.
