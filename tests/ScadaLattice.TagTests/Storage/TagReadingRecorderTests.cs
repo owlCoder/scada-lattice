@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using ScadaLattice.Application.Tags.Storage;
 using ScadaLattice.Domain.Tags;
 using ScadaLattice.Domain.Tags.Quality;
@@ -12,12 +13,13 @@ public sealed class TagReadingRecorderTests
 {
     private readonly HistoryDouble _history = new();
     private readonly InMemoryCurrentTagValueStore _store = new();
+    private readonly LogDouble _log = new();
     private readonly TagReadingRecorder _recorder;
     private readonly TagDefinition _level = TagExamples.Level();
 
     public TagReadingRecorderTests()
     {
-        _recorder = new TagReadingRecorder(_history, _store);
+        _recorder = new TagReadingRecorder(_history, _store, _log);
     }
 
     [Fact]
@@ -89,13 +91,34 @@ public sealed class TagReadingRecorderTests
                 new TagSample("unknown", SimulatorValue.Float(1)),
                 new TagSample(TagExamples.FlowKey, SimulatorValue.Float(0.05))
             });
-        await _recorder.RecordStepAsync(results.Where(result => result.IsAccepted).Select(result => result.Reading!).ToList());
+        await _recorder.RecordStepAsync(results);
 
         Assert.Equal(
             new[] { _level.Id, flow.Id }.Order(), _history.Readings.Select(reading => reading.TagId).Order());
         Assert.Equal(TagValue.Float(52.5), (await CurrentAsync())!.Reading.Value);
         Assert.Equal(
             TagValue.Float(0.05), (await _store.GetAsync(TagExamples.ProjectId, flow.Id))!.Reading.Value);
+        var warning = Assert.Single(_log.Warnings);
+        Assert.Contains("1 of 3", warning);
+        Assert.Contains("unknown TAG_NOT_FOUND", warning);
+    }
+
+    [Fact]
+    public async Task Late_readings_of_a_step_are_logged_once()
+    {
+        var flow = TagExamples.Flow();
+        await _recorder.RecordStepAsync(Step(sequence: 11));
+        Assert.Empty(_log.Warnings);
+
+        await _recorder.RecordStepAsync(Step(sequence: 10));
+
+        Assert.Contains("2 of 2", Assert.Single(_log.Warnings));
+
+        TagReading[] Step(long sequence) => new[]
+        {
+            Level(sequence),
+            TagExamples.Reading(flow, TagValue.Float(0.05), TagQuality.Good, sequence, simulatedAtSeconds: sequence)
+        };
     }
 
     [Fact]
@@ -117,6 +140,28 @@ public sealed class TagReadingRecorderTests
     private TagReading Level(long sequence) =>
         TagExamples.Reading(
             _level, TagValue.Float(52.5), TagQuality.Good, sequence, simulatedAtSeconds: sequence);
+
+    private sealed class LogDouble : ILogger<TagReadingRecorder>
+    {
+        public List<string> Warnings { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
+    }
 
     private sealed class HistoryDouble : ITagReadingHistory
     {

@@ -10,7 +10,7 @@ namespace ScadaLattice.Infrastructure.TagRegistry;
 
 /// <remarks>
 /// Both registrations belong to the in-memory branch only, next to <c>AddInMemoryProjectRepository</c>.
-/// There is no PostgreSQL tag registry yet (SC-04 member 4). With PostgreSQL project storage the in-memory tags would
+/// The PostgreSQL branch uses <c>AddPostgresTagRegistry</c>. With PostgreSQL project storage the in-memory tags would
 /// not join the database transaction, so a failed import or copy would leave tags behind.
 /// </remarks>
 public static class TagRegistryServiceCollectionExtensions

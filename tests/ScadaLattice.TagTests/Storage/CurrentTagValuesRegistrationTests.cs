@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using ScadaLattice.Application.Tags.Quality;
 using ScadaLattice.Application.Tags.Storage;
 using ScadaLattice.Domain.Tags;
@@ -49,6 +50,16 @@ public sealed class CurrentTagValuesRegistrationTests
             HostServices().AddSingleton<ITagReadingHistory>(history).AddInMemoryCurrentTagValues());
 
         Assert.Same(history, provider.GetRequiredService<ITagReadingHistory>());
+    }
+
+    [Fact]
+    public async Task A_limit_of_thirty_days_written_by_mistake_stops_the_application()
+    {
+        await using var provider = Build(HostServices()
+            .AddInMemoryCurrentTagValues()
+            .Configure<StaleTagOptions>(options => options.FreshnessLimit = TimeSpan.Parse("30")));
+
+        Assert.Throws<OptionsValidationException>(() => provider.GetServices<IHostedService>().ToList());
     }
 
     /// <summary>What the web host registers itself.</summary>

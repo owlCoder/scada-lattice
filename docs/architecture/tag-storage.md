@@ -31,6 +31,8 @@ izvor → TelemetryIntake (član 2) → TagReadingRecorder → 1. ITagReadingHis
 
 `RecordStepAsync(readings)` upisuje sva očitavanja jednog koraka simulacije, najviše 8 istovremeno. Različiti tagovi ne zavise jedan od drugog, a najveći deo vremena odlazi na čekanje mreže. Zbog toga adapter za istoriju mora da podnese istovremene pozive.
 
+**Odbijena i zakasnela očitavanja ostavljaju trag u logu.** `RecordStepAsync` prima rezultate prijema iz `AcceptStepAsync`. Prihvaćena očitavanja upisuje, a odbijena beleži sa ključem taga i kodom greške, bez poslate vrednosti. Zakasnela očitavanja broji i takođe beleži. Za svaku vrstu ide najviše jedan zapis po koraku, jer neispravan izvor istu grešku ponavlja svake sekunde. Kod `RecordAsync` ishod dobija pozivalac i on odlučuje šta sa njim.
+
 ## Postgres registar tagova
 
 `PostgresTagRegistry` prolazi iste testove kao memorijski registar (`TagRegistryContractTests`, ARH-05).
@@ -78,6 +80,7 @@ U `Program.cs`, u InMemory grani:
 ```csharp
 builder.Services.AddTelemetryIntake();
 builder.Services.AddInMemoryCurrentTagValues();
+builder.Services.Configure<StaleTagOptions>(builder.Configuration.GetSection("TagQuality"));
 ```
 
 `AddInMemoryCurrentTagValues` registruje trenutne vrednosti, `TagReadingRecorder` i `StaleTagMonitor`. Pre toga mora da bude registrovano audit skladište (`AddAuditStorage`).
@@ -94,6 +97,7 @@ Trenutne vrednosti se uključuju kad SC-07 registruje svoj adapter za `ITagReadi
 
 ```csharp
 builder.Services.AddPostgresCurrentTagValues(connectionString); // posle istorije (SC-07)
+builder.Services.Configure<StaleTagOptions>(builder.Configuration.GetSection("TagQuality"));
 ```
 
 Bez registrovane istorije poziv baca `InvalidOperationException`. Razvojna zamena se u Postgres grani namerno ne koristi, jer bi se očitavanja tiho gubila.
@@ -115,8 +119,7 @@ var intake = scope.ServiceProvider.GetRequiredService<TelemetryIntake>();
 var recorder = scope.ServiceProvider.GetRequiredService<TagReadingRecorder>();
 var results = await intake.AcceptStepAsync(
     output.ProjectId, output.InstanceId, output.Sequence, output.SimulatedAt, output.Samples, cancellationToken);
-await recorder.RecordStepAsync(
-    results.Where(result => result.IsAccepted).Select(result => result.Reading!).ToList(), cancellationToken);
+await recorder.RecordStepAsync(results, cancellationToken);
 ```
 
 **SC-07 (istorija):** adapter za `ITagReadingHistory` prosleđuje očitavanje u `ITelemetryIngestQueue.EnqueueAsync`. Dok se ne registruje, `DevelopmentTagReadingHistory` ne čuva ništa i to jednom upiše u log.
@@ -126,7 +129,10 @@ await recorder.RecordStepAsync(
 ## Poznata ograničenja
 
 1. **Restart backend-a.** `sequence` kod SC-03 posle restarta kreće od 1, a baza pamti poslednji broj, pa nova očitavanja ostaju `HistoryOnly` dok ga ne pređu. Rešenje se dogovara sa SC-03: nastavak od poslednjeg sačuvanog broja.
-2. U memoriji trenutna vrednost ostaje i posle brisanja instance, ali njen tag više ne može da se pronađe.
+2. **Povratak iz `STALE` se ne beleži u audit.** Vidi se iz sledećeg očitavanja u istoriji.
+3. **Pogrešno veliki `sequence`.** Posle njega očitavanja sa manjim brojem idu samo u istoriju (4.3), pa tag ostaje na staroj vrednosti i posle roka postaje `STALE`. Takva očitavanja se vide u logu.
+4. **Nema API-ja za trenutne vrednosti.** Treba da se dogovori sa SC-05.
+5. U memoriji trenutna vrednost ostaje i posle brisanja instance, ali njen tag više ne može da se pronađe.
 
 ## Testovi
 

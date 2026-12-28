@@ -96,13 +96,14 @@ value.Quality != STALE  &&  now - value.MeasuredAt > freshnessLimit
 
 ## Registracija (član 4)
 
-`Program.cs` još ništa od ovoga ne registruje, isto kao registar tagova. Čeka se Postgres skladište člana 4:
+U InMemory grani `Program.cs` registruje skladište, `StaleTagMonitor` i podešavanja iz sekcije `TagQuality`:
 
 ```csharp
-builder.Services.AddSingleton<ICurrentTagValueStore, InMemoryCurrentTagValueStore>(); // kasnije Postgres
-builder.Services.AddHostedService<StaleTagMonitor>();
-// po potrebi: builder.Services.Configure<StaleTagOptions>(builder.Configuration.GetSection("TagQuality"));
+builder.Services.AddInMemoryCurrentTagValues();
+builder.Services.Configure<StaleTagOptions>(builder.Configuration.GetSection("TagQuality"));
 ```
+
+Bez sekcije važe podrazumevane vrednosti. Rok se menja bez izmene koda, na primer promenljivom okruženja `TagQuality__FreshnessLimit=00:00:10`. Format je `hh:mm:ss`. Sam broj `30` .NET čita kao 30 dana, pa aplikacija sa rokom od jednog dana ili dužim ne može da se pokrene. Registracija za Postgres je opisana u `tag-storage.md`.
 
 Postgres implementacija:
 
@@ -130,7 +131,7 @@ Postgres implementacija:
 
 ## Poznata ograničenja
 
-1. **Reset instance.** Posle reseta `sequence` kreće od nule, pa nove poruke ostaju `HistoryOnly` dok ne pređu stari broj. Treba ga rešiti u integraciji sa SC-03: obrisati trenutne vrednosti izvora pri resetu ili dodati oznaku pokretanja u poruku. Ni jedno ni drugo specifikacija za sada ne predviđa.
+1. **Reset instance.** Kod SC-03 (grana `sc03`) reset vraća vreme simulacije na nulu, a `sequence` nastavlja. Prva poruka posle reseta zato se računa kao ponovljeno merenje, a od druge vrednosti su opet nove. Restart backend-a je drugačiji: tada i `sequence` kreće od početka (vidi `tag-storage.md`, „Poznata ograničenja”).
 2. **Vreme simulacije koje ide unazad.** Ako vreme ide 10, 5, pa 8 uz rastući `sequence`, poruka sa vremenom 8 računa se kao novo merenje. To se dešava samo kod već neispravnog izvora.
 3. **Zamrznut senzor** se prepoznaje po tome što se vreme očitavanja ne pomera. Senzor koji šalje istu vrednost uz novo vreme nije zamrznut po ovom pravilu (vidi „Ponovljeno merenje”).
 

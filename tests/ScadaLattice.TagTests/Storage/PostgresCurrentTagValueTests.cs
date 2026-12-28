@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using ScadaLattice.Application.Tags.Storage;
 using ScadaLattice.Domain.Tags;
 using ScadaLattice.Domain.Tags.Quality;
@@ -111,7 +112,7 @@ public sealed class PostgresCurrentTagValueTests : IClassFixture<PostgresTagData
         const int seconds = 10;
         var tags = Enumerable.Range(0, 100).Select(index => Tag($"tag-{index}", TagDataType.Float)).ToList();
         await _registry.AddAsync(tags);
-        var recorder = new TagReadingRecorder(new HistoryStub(), _store);
+        var recorder = new TagReadingRecorder(new HistoryStub(), _store, NullLogger<TagReadingRecorder>.Instance);
 
         var elapsed = Stopwatch.StartNew();
         for (var second = 1; second <= seconds; second++)

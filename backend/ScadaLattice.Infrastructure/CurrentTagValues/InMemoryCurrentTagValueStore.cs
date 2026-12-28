@@ -4,7 +4,7 @@ using ScadaLattice.Domain.Tags.Quality;
 namespace ScadaLattice.Infrastructure.CurrentTagValues;
 
 /// <summary>
-/// Current values in memory, until the durable store exists.
+/// Current values in memory, lost on restart. The durable store is <c>PostgresCurrentTagValueStore</c>.
 /// One lock around every operation makes the check and the write atomic.
 /// </summary>
 public sealed class InMemoryCurrentTagValueStore : ICurrentTagValueStore
