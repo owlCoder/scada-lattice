@@ -12,6 +12,7 @@ using ScadaLattice.Application.Authentication;
 using ScadaLattice.Application.Projects;
 using ScadaLattice.Application.ProjectTransfer;
 using ScadaLattice.Application.Tags.Quality;
+using ScadaLattice.Application.Tags.Storage;
 using ScadaLattice.Infrastructure.Authentication;
 using ScadaLattice.Infrastructure.CurrentTagValues;
 using ScadaLattice.Infrastructure.Development;
@@ -75,6 +76,7 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     builder.Services.AddTelemetryIntake();
     builder.Services.AddInMemoryCurrentTagValues();
     builder.Services.Configure<StaleTagOptions>(builder.Configuration.GetSection("TagQuality"));
+    builder.Services.AddScoped<GetCurrentTagsHandler>();
     builder.Services.AddSingleton<ICredentialStore, InMemoryCredentialStore>();
 }
 else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnoreCase))

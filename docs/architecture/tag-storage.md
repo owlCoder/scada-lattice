@@ -136,7 +136,7 @@ await recorder.RecordStepAsync(results, cancellationToken);
 1. **Restart backend-a.** `sequence` kod SC-03 posle restarta kreće od 1, a baza pamti poslednji broj, pa nova očitavanja ostaju `HistoryOnly` dok ga ne pređu. Rešenje se dogovara sa SC-03: nastavak od poslednjeg sačuvanog broja.
 2. **Povratak iz `STALE` se ne beleži u audit.** Vidi se iz sledećeg očitavanja u istoriji.
 3. **Pogrešno veliki `sequence`.** Posle njega očitavanja sa manjim brojem idu samo u istoriju (4.3), pa tag ostaje na staroj vrednosti i posle roka postaje `STALE`. Takva očitavanja se vide u logu.
-4. **Nema API-ja za trenutne vrednosti.** Treba da se dogovori sa SC-05.
+4. **API za trenutne vrednosti** (`docs/contracts/current-tags.md`) radi uz `Projects:Storage=InMemory`, kao i API simulatora. Prikaz ga čita periodično; slanje promena klijentu (SignalR) ne postoji.
 
 ## Testovi
 
