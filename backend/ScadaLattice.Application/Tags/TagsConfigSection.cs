@@ -10,9 +10,10 @@ namespace ScadaLattice.Application.Tags;
 /// while keys stay the same, so telemetry of the new sources resolves to the new tags.
 /// </summary>
 /// <remarks>
-/// Sources are mapped with the kinds <see cref="InstanceKind"/> and <see cref="DatasetKind"/> but are not declared as
-/// references yet, because no section declares instances or datasets. A later section that maps the same kind and id
-/// gets the same new id, so the link holds. Register this section after the instance section and before screens.
+/// Sources are mapped with the kinds <see cref="InstanceKind"/> and <see cref="DatasetKind"/>, so the imported tags get
+/// the same new source id as the section that owns the source. Simulator sources are also declared as references, so a
+/// file with tags whose instance is missing is rejected. CSV sources are not declared yet, because no section declares
+/// datasets. Register this section after the instance section and before screens.
 /// </remarks>
 public sealed class TagsConfigSection : IProjectConfigSection
 {
@@ -51,7 +52,11 @@ public sealed class TagsConfigSection : IProjectConfigSection
         var (tags, issues) = TagSectionFormat.Read(data);
         return new SectionManifest(
             tags.Select(tag => new ConfigReference(TagKind, tag.Id.ToString("D"))).ToList().AsReadOnly(),
-            Array.Empty<ConfigReference>(),
+            tags.Where(tag => tag.SourceKind == TagSourceKind.Simulator)
+                .Select(tag => new ConfigReference(InstanceKind, tag.SourceId.ToString("D")))
+                .Distinct()
+                .ToList()
+                .AsReadOnly(),
             Array.Empty<Guid>(),
             issues);
     }

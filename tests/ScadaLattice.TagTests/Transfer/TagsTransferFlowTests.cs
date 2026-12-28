@@ -136,6 +136,7 @@ public class TagsTransferFlowTests
         services.AddSingleton(provider => new RecordingTagRegistry(
             new InMemoryTagRegistry(provider.GetRequiredService<InMemoryTagStore>())));
         services.AddSingleton<ITagRegistry>(provider => provider.GetRequiredService<RecordingTagRegistry>());
+        services.AddScoped<IProjectConfigSection, InstancesStub>();
         services.AddTagsConfigSection();
         if (withFailingSection)
         {

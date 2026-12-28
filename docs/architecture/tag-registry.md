@@ -168,7 +168,7 @@ JSON Schema 2020-12 podataka sekcije je `contracts/project-export/sections/tags.
 | `SectionManifest` | Sadržaj |
 | --- | --- |
 | `DeclaredIds` | `("tag", id)` za svaki ispravan tag, Id u obliku `"D"` malim slovima |
-| `References` | prazno, vidi „Izvor” |
+| `References` | `("instance", sourceId)` za svaki simulatorski izvor, jednom; za CSV se ne prijavljuje, vidi „Izvor” |
 | `ProjectReferences` | prazno |
 | `Issues` | greške sadržaja; bilo koja odbija ceo uvoz (`SECTION_INVALID`) |
 
@@ -183,9 +183,11 @@ JSON Schema 2020-12 podataka sekcije je `contracts/project-export/sections/tags.
 
 ### Izvor
 
-Izvor se **mapira preko `IIdMap`, ali se ne prijavljuje kao referenca.** `IdMap` za isti kind i stari Id uvek vraća isti novi Id, bez obzira koja sekcija ga prva zatraži. Kad SC-02 doda sekciju instanci i pozove `Map("instance", stariId)`, dobiće isti Id koji su tagovi već dobili, pa veza ostaje.
+Izvor se **mapira preko `IIdMap`.** `IdMap` za isti kind i stari Id uvek vraća isti novi Id, bez obzira koja sekcija ga prva zatraži. Sekcija `"instances"` (SC-02) i sekcija `"tags"` zato dobijaju isti novi Id instance, pa veza ostaje.
 
-Prijava reference `("instance", sourceId)` bi sada oborila svaki uvoz sa `DANGLING_REFERENCE`, jer instance još niko ne deklariše. Kad SC-02 isporuči sekciju, `Describe` dobija `References: ("instance", sourceId)` za simulatorske izvore, a **verzija sekcije raste na `"2.0"`**. Posle toga se fajl sa sekcijom `tags` verzije `"1.0"` odbija greškom verzije: `ProjectTransferService` ga prijavljuje kao `UNKNOWN_SECTION` (422) sa `sectionPath`, pre bilo kakvog upisa. Stari format ne podržavamo, jer smo u razvoju.
+**Simulatorski izvor se prijavljuje i kao referenca** `("instance", sourceId)`. Fajl sa tagovima čija instanca nije u njemu odbija se sa `DANGLING_REFERENCE` (422), pre bilo kakvog upisa. Bez toga bi novi projekat imao tagove bez simulatora, koji nikad ne dobijaju vrednost.
+
+**Verzija sekcije ostaje `"1.0"`**, jer se format podataka nije promenio. Ranije izvezeni fajlovi sa sekcijom `"instances"` i dalje se uvoze, a fajl kom nedostaje instanca odbija se zbog same reference.
 
 **CSV:** tagovi CSV izvora se izvoze i izvor se mapira kroz `"dataset"`. Ekrani i alarmi vezani za te tagove tako ostaju povezani. Sam skup (redovi) se ne prenosi. Dok SC-11 nema sekciju sa opisom skupa, novi projekat ima CSV tagove bez vrednosti.
 
@@ -238,7 +240,7 @@ Kad SC-02 registruje instancu, njeni tagovi iz manifesta upisuju se u registar u
 **SC-02**
 1. Kind instance je `"instance"`, a `ConfigReference.Id` je Guid u obliku `"D"`.
 2. **Pri uvozu i kopiranju sekcija instanci ne registruje tagove iz manifesta.** Tagove u prenosu daje samo sekcija `"tags"`; inače dolazi do `DuplicateTagException`.
-3. Sekcija instanci se registruje pre `"tags"`. Kad postoji, SC-04 dodaje `References ("instance", sourceId)` za simulatorske izvore i podiže verziju sekcije `tags` na `"2.0"`. Fajlovi sa `tags` `"1.0"` se tada odbijaju greškom verzije.
+3. Sekcija instanci se registruje pre `"tags"`. Sekcija `"tags"` prijavljuje referencu `("instance", sourceId)`, pa svaki tag simulatora mora da ima svoju instancu u istom fajlu.
 4. Brisanje instance poziva `ITagRegistry.RemoveSourceAsync`.
 5. Registracija instance upisuje tagove preko `SimulatorTagRegistrar`, u istom unit of work-u i pre upisa instance (vidi „Povezivanje sa SC-02”).
 
@@ -315,10 +317,7 @@ Svi pišu testove u `tests/ScadaLattice.TagTests`, u svom folderu (`Telemetry/`,
 - `instanceId` i `projectId` su `Guid`; `tank-01` je `Name` instance, jedinstven u projektu.
 - Manifest 1.0 nema tip `string` ni tag samo za upis (`access` je `read` ili `readwrite`).
 - Tagovi se upisuju pri registraciji instance (vidi „Povezivanje sa SC-02”).
-
-**SC-02 (blokira)**
-1. **Sekcija instanci za izvoz i uvoz** ne postoji (kind `"instance"`, vidi „Dogovori za druge timove”).
-2. **Brisanje instance** ne postoji; kad ga bude, poziva `ITagRegistry.RemoveSourceAsync`.
+- Sekcija instanci (`InstancesConfigSection`) postoji, a brisanje instance (`RemoveInstanceHandler`) poziva `ITagRegistry.RemoveSourceAsync`.
 
 **SC-03 (blokira telemetriju)**
 1. Ne postoji kod koji poziva `ISimulatorModel.Step` i šalje telemetriju, ni poruka iz 7.1, njena šema u `contracts/` ili kanal (HTTP, SignalR, red poruka, događaj u procesu).
