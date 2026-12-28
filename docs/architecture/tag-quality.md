@@ -27,19 +27,36 @@ Očitavanja različitih tagova se ne porede (`ArgumentException`).
 
 ## Trenutna vrednost
 
-`CurrentTagValue` ima tri dela:
+`CurrentTagValue` ima četiri dela:
 
 | Svojstvo | Sadržaj |
 | --- | --- |
 | `Reading` | očitavanje koje je pobedilo po pravilu redosleda, sa svojim kvalitetom |
 | `Quality` | kvalitet za prikaz: kvalitet očitavanja ili `STALE` |
 | `MeasuredAt` | stvarno UTC vreme kada je platforma **prvi put** primila ovo merenje |
+| `LastReliable` | poslednja `GOOD` vrednost i vreme njenog merenja, ili `null` ako je još nije bilo |
 
 Pravi se samo preko tri metode, pa kvalitet ne može biti ništa osim kvaliteta očitavanja ili `STALE`:
 
-- `CurrentTagValue.Of(reading)`: novo merenje; `MeasuredAt = reading.ReceivedAt`.
+- `CurrentTagValue.Of(reading, previous)`: novo merenje; `MeasuredAt = reading.ReceivedAt`. Od prethodne vrednosti preuzima samo `LastReliable`.
 - `current.Repeat(reading)`: nova poruka koja ponavlja staro merenje; `MeasuredAt` ostaje isti, a vrednost koja je već `STALE` ostaje `STALE`.
 - `current.AsStale()`: ista vrednost, prikazana kao `STALE`; `Reading` i njegov kvalitet ostaju sačuvani.
+
+### Poslednja pouzdana vrednost (SC-S5)
+
+`BAD` ili `UNCERTAIN` očitavanje odmah postaje trenutna vrednost, da bi se problem video, ali ne prepisuje `LastReliable`. Primer: posle `52.5 GOOD` stiže `250` za opseg 0–100.
+
+| | pre | posle |
+| --- | --- | --- |
+| `Reading.Value` | 52.5 | 250 |
+| `Quality` | `GOOD` | `BAD` |
+| `LastReliable` | 52.5 | 52.5, sa starim vremenom merenja |
+
+- Dok je kvalitet `GOOD`, `LastReliable` je sama trenutna vrednost.
+- `UNCERTAIN` nije pouzdana vrednost, pa je ne menja.
+- Zakasnelo `GOOD` očitavanje je ne menja, kao ni trenutnu vrednost. Vidi se u istoriji.
+- `STALE` je ne menja. Vrednost koja je bila `GOOD` ostaje zapamćena sa svojim vremenom, pa prikaz može da pokaže koliko je stara.
+- Prikaz ne sme da pokaže `LastReliable` kao trenutnu vrednost, nego samo uz kvalitet i vreme.
 
 ## Ponovljeno merenje (zamrznut senzor)
 
@@ -143,6 +160,7 @@ dotnet test tests/ScadaLattice.TagTests --filter "FullyQualifiedName~Quality"
 
 - `ReadingOrderRuleTests`: tri ishoda redosleda, novije `BAD` očitavanje koje postaje trenutno i očitavanja različitih tagova.
 - `CurrentTagValueTests`: `Of`, `Repeat` i `AsStale`, uključujući `STALE` → `BAD` → `GOOD` ponavljanje.
+- `LastReliableValueTests`: šta menja, a šta ne menja poslednju pouzdanu vrednost.
 - `StaleRuleTests`: granica roka (29, 30 i 31 s), `BAD` i `UNCERTAIN` postaju `STALE`, starost ponavljanja i četiri slučaja `IsFrozen`.
 - `CurrentTagValueStoreContractTests`: ugovor porta. `InMemoryCurrentTagValueStoreTests` ga pokreće nad memorijom, a Postgres implementacija nasleđuje isti skup. Pokriva:
   - redosled, uključujući 100 istovremenih upisa;

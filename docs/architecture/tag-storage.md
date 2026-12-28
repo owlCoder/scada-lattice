@@ -31,7 +31,7 @@ izvor → TelemetryIntake (član 2) → TagReadingRecorder → 1. ITagReadingHis
 
 `RecordStepAsync(readings)` upisuje sva očitavanja jednog koraka simulacije, najviše 8 istovremeno. Različiti tagovi ne zavise jedan od drugog, a najveći deo vremena odlazi na čekanje mreže. Zbog toga adapter za istoriju mora da podnese istovremene pozive.
 
-**Odbijena i zakasnela očitavanja ostavljaju trag u logu.** `RecordStepAsync` prima rezultate prijema iz `AcceptStepAsync`. Prihvaćena očitavanja upisuje, a odbijena beleži sa ključem taga i kodom greške, bez poslate vrednosti. Zakasnela očitavanja broji i takođe beleži. Za svaku vrstu ide najviše jedan zapis po koraku, jer neispravan izvor istu grešku ponavlja svake sekunde. Kod `RecordAsync` ishod dobija pozivalac i on odlučuje šta sa njim.
+**Odbijena, zakasnela i izgubljena očitavanja ostavljaju trag u logu.** `RecordStepAsync` prima rezultate prijema iz `AcceptStepAsync` (kodovi odbijanja su u `docs/contracts/telemetry.md`). Prihvaćena očitavanja upisuje, a odbijena beleži sa ključem taga i kodom greške, bez poslate vrednosti. Zakasnela očitavanja broji i takođe beleži. Skok u `sequence` znači da su koraci između izgubljeni, pa beleži koliko ih nedostaje (`StepSequenceTracker`, u memoriji, po izvoru). Za svaku vrstu ide najviše jedan zapis po koraku, jer neispravan izvor istu grešku ponavlja svake sekunde. Kod `RecordAsync` ishod dobija pozivalac i on odlučuje šta sa njim.
 
 ## Postgres registar tagova
 
@@ -50,10 +50,11 @@ izvor → TelemetryIntake (član 2) → TagReadingRecorder → 1. ITagReadingHis
 - **Pravila su u domenu**, a ne u SQL-u: `ReadingOrderRule`, `StaleRule` i `CurrentTagValue` (član 3).
 - **`ApplyAsync` prvo zaključa red taga**, pa red trenutne vrednosti. Red taga postoji i pre prvog očitavanja, zato ni dva istovremena prva očitavanja ne mogu da se preskoče.
 - **`MarkStaleAsync` je jedan uslovni `UPDATE`** po `measured_at`, pa novo merenje nikad ne ostane `STALE`.
+- **Poslednja pouzdana vrednost je u istom redu**, u kolonama `reliable_*`, pa je upisuje ista transakcija kao i trenutnu vrednost.
 - **Uklanjanje taga briše i njegovu trenutnu vrednost** (`ON DELETE CASCADE`). Očitavanje uklonjenog taga daje `TagNotFoundException`.
 - **Vreme simulacije se čuva u tikovima od 100 ns** (`bigint`). Zaokruživanje bi moglo novo merenje da prikaže kao ponovljeno. Vremena prijema su `timestamptz`, sa tačnošću od 1 mikrosekunde.
 - **Telemetrija nije izmena konfiguracije**, pa upis ne ide u transakciju projekta i svaki poziv ima svoj kontekst.
-- **Opterećenje (NF-SC-02):** test upisuje 10 sekundi telemetrije za 100 tagova preko `RecordStepAsync` i mora da završi za manje od 10 sekundi. Jedno po jedno očitavanje, uz mrežu od 2 ms po upitu (Docker na Windowsu), to ne postiže.
+- **Opterećenje (NF-SC-02):** test šalje 10 sekundi telemetrije za 100 tagova, od prijema do trenutne vrednosti, i mora da završi za manje od 10 sekundi. Proverava i da je svako očitavanje stiglo do istorije tačno jednom. Jedno po jedno očitavanje, uz mrežu od 2 ms po upitu (Docker na Windowsu), to ne postiže.
 
 ## Beleženje kvaliteta `STALE`
 
@@ -122,9 +123,13 @@ var results = await intake.AcceptStepAsync(
 await recorder.RecordStepAsync(results, cancellationToken);
 ```
 
-**SC-07 (istorija):** adapter za `ITagReadingHistory` prosleđuje očitavanje u `ITelemetryIngestQueue.EnqueueAsync`. Dok se ne registruje, `DevelopmentTagReadingHistory` ne čuva ništa i to jednom upiše u log.
+**SC-03 i SC-10 (zamrznut senzor):** jedan `AcceptStepAsync` nosi jedno vreme simulacije za sva očitavanja. Ako se zamrznuta vrednost pošalje sa vremenom tekućeg koraka, izgleda kao novo merenje i tag ostaje `GOOD`, pa korak 02 iz 6.3 ne radi. Zato zamrznuta očitavanja idu u posebnom pozivu, sa istim `sequence`, a sa vremenom poslednjeg pravog merenja. Tag tada posle roka postaje `STALE`, a ostali tagovi instance ostaju `GOOD` (`TankScenarioTests`).
 
-**SC-11 (CSV reprodukcija):** `TagReading` iz reprodukcije ide pravo u `TagReadingRecorder.RecordAsync`.
+**SC-08 (alarmi):** pragove računati samo nad vrednošću čiji je `CurrentTagValue.Quality` `GOOD`. `STALE` je uslov za komunikacioni alarm (6.3, korak 03).
+
+**SC-07 (istorija):** adapter za `ITagReadingHistory` prosleđuje očitavanje u `ITelemetryIngestQueue.EnqueueAsync`. Dok se ne registruje, `DevelopmentTagReadingHistory` ne čuva ništa i to jednom upiše u log. Telemetrija treba da ima samo jedan prijem. `IngestTelemetryHandler` (grana `sc-07`) vrednost pogrešnog tipa čuva kao `BAD`, a `TelemetryIntake` je odbija. Ako bi radila oba, istorija i trenutna vrednost ne bi imale isti kvalitet, a to je provera za SC-04.
+
+**SC-11 (CSV reprodukcija):** `TagReading` iz reprodukcije ide pravo u `TagReadingRecorder.RecordAsync`. `Sequence` je sada broj reda u fajlu (grana `sc11`), pa druga reprodukcija istog skupa ne menja trenutne vrednosti: svi njeni redovi su `HistoryOnly` ili `Duplicate`. Zato `Sequence` treba da nastavi od poslednjeg objavljenog broja, kao kod SC-03 posle reseta.
 
 ## Poznata ograničenja
 

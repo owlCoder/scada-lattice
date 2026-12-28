@@ -19,7 +19,7 @@ public sealed class TagReadingRecorderTests
 
     public TagReadingRecorderTests()
     {
-        _recorder = new TagReadingRecorder(_history, _store, _log);
+        _recorder = new TagReadingRecorder(_history, _store, new StepSequenceTracker(), _log);
     }
 
     [Fact]
@@ -119,6 +119,29 @@ public sealed class TagReadingRecorderTests
             Level(sequence),
             TagExamples.Reading(flow, TagValue.Float(0.05), TagQuality.Good, sequence, simulatedAtSeconds: sequence)
         };
+    }
+
+    [Fact]
+    public async Task Lost_steps_are_logged_and_a_rejected_step_is_not_lost()
+    {
+        var fixture = await TelemetryIntakeFixture.WithAsync(_level);
+
+        await StepAsync(1, TagExamples.LevelKey);
+        await StepAsync(5, TagExamples.LevelKey);
+        Assert.Contains("3 steps", Assert.Single(_log.Warnings));
+
+        _log.Warnings.Clear();
+        await StepAsync(6, "unknown");
+        await StepAsync(7, TagExamples.LevelKey);
+        Assert.Contains("were rejected", Assert.Single(_log.Warnings));
+
+        async Task StepAsync(long sequence, string key) =>
+            await _recorder.RecordStepAsync(await fixture.Intake.AcceptStepAsync(
+                TagExamples.ProjectId,
+                TagExamples.InstanceA,
+                sequence,
+                TimeSpan.FromSeconds(sequence),
+                new[] { new TagSample(key, SimulatorValue.Float(52.5)) }));
     }
 
     [Fact]

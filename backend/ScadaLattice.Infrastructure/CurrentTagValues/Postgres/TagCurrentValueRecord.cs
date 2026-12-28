@@ -32,4 +32,13 @@ public sealed class TagCurrentValueRecord
     public DateTimeOffset ReceivedAt { get; set; }
 
     public DateTimeOffset MeasuredAt { get; set; }
+
+    /// <summary>The last GOOD value, in the column of its type. All four are null when there was none.</summary>
+    public double? ReliableValueFloat { get; set; }
+
+    public long? ReliableValueInteger { get; set; }
+
+    public bool? ReliableValueBoolean { get; set; }
+
+    public DateTimeOffset? ReliableMeasuredAt { get; set; }
 }

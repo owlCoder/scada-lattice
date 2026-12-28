@@ -48,6 +48,22 @@ namespace ScadaLattice.Infrastructure.TagRegistry.Postgres.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("received_at");
 
+                    b.Property<DateTimeOffset?>("ReliableMeasuredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reliable_measured_at");
+
+                    b.Property<bool?>("ReliableValueBoolean")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reliable_value_boolean");
+
+                    b.Property<double?>("ReliableValueFloat")
+                        .HasColumnType("double precision")
+                        .HasColumnName("reliable_value_float");
+
+                    b.Property<long?>("ReliableValueInteger")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reliable_value_integer");
+
                     b.Property<long>("Sequence")
                         .HasColumnType("bigint")
                         .HasColumnName("sequence");
@@ -76,6 +92,8 @@ namespace ScadaLattice.Infrastructure.TagRegistry.Postgres.Migrations
                             t.HasCheckConstraint("ck_tag_current_values_quality", "quality = reading_quality OR quality = 'STALE'");
 
                             t.HasCheckConstraint("ck_tag_current_values_reading_quality", "reading_quality IN ('GOOD', 'UNCERTAIN', 'BAD', 'STALE')");
+
+                            t.HasCheckConstraint("ck_tag_current_values_reliable_value", "num_nonnulls(reliable_value_float, reliable_value_integer, reliable_value_boolean) = num_nonnulls(reliable_measured_at)");
 
                             t.HasCheckConstraint("ck_tag_current_values_sequence", "sequence >= 0");
 

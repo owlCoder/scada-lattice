@@ -16,15 +16,18 @@ public sealed class TagReadingRecorder
 
     private readonly ITagReadingHistory _history;
     private readonly ICurrentTagValueStore _currentValues;
+    private readonly StepSequenceTracker _sequences;
     private readonly ILogger<TagReadingRecorder> _logger;
 
     public TagReadingRecorder(
         ITagReadingHistory history,
         ICurrentTagValueStore currentValues,
+        StepSequenceTracker sequences,
         ILogger<TagReadingRecorder> logger)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _currentValues = currentValues ?? throw new ArgumentNullException(nameof(currentValues));
+        _sequences = sequences ?? throw new ArgumentNullException(nameof(sequences));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -45,13 +48,15 @@ public sealed class TagReadingRecorder
     /// <summary>
     /// Records what intake returned for one simulation step: the accepted readings are stored and the rejected ones are
     /// logged, so a wrong type or an unknown tag never disappears without a trace. One log entry per step, because
-    /// a broken source repeats the same mistake every second.
+    /// a broken source repeats the same mistake every second. A jump in the sequence is logged too, because it means
+    /// that messages were lost on the way.
     /// </summary>
     public Task RecordStepAsync(
         IReadOnlyCollection<TelemetryIntakeResult> results,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(results);
+        LogMissingSteps(results);
         var rejections = results.Where(result => !result.IsAccepted).Select(result => result.Rejection!).ToList();
         if (rejections.Count > 0)
         {
@@ -99,6 +104,28 @@ public sealed class TagReadingRecorder
                 readings.Count,
                 first.SourceId,
                 first.Sequence);
+        }
+    }
+
+    private void LogMissingSteps(IReadOnlyCollection<TelemetryIntakeResult> results)
+    {
+        // Every result of a step has the same source and sequence. A rejected step has arrived too, so it is not missing.
+        var first = results.FirstOrDefault();
+        var sourceId = first?.Reading?.SourceId ?? first?.Rejection?.SourceId;
+        var sequence = first?.Reading?.Sequence ?? first?.Rejection?.Sequence;
+        if (sourceId is null || sequence is null)
+        {
+            return;
+        }
+
+        var missing = _sequences.CountMissing(sourceId.Value, sequence.Value);
+        if (missing > 0)
+        {
+            _logger.LogWarning(
+                "{Missing} steps from source {SourceId} are missing before sequence {Sequence}.",
+                missing,
+                sourceId,
+                sequence);
         }
     }
 }

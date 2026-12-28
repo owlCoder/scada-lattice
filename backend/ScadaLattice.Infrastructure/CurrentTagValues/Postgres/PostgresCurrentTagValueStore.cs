@@ -83,7 +83,7 @@ public sealed class PostgresCurrentTagValueStore : ICurrentTagValueStore
 
         var next = current is not null && StaleRule.IsFrozen(current.Reading, reading)
             ? current.Repeat(reading)
-            : CurrentTagValue.Of(reading);
+            : CurrentTagValue.Of(reading, current);
         TagCurrentValueMapper.Write(next, record);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
