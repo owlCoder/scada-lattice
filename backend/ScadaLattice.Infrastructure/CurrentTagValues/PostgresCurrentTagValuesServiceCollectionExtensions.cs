@@ -15,7 +15,8 @@ public static class PostgresCurrentTagValuesServiceCollectionExtensions
     /// Registers the PostgreSQL current values, <see cref="TagReadingRecorder"/> and the background stale check
     /// (<see cref="StaleTagMonitor"/>). The SC-07 history must be registered first: durable storage has no stand-in
     /// that would lose readings. Apply the migrations with <c>MigrateTagDatabaseAsync</c>, because the stale check
-    /// reads the table from the start.
+    /// reads the table from the start. Values that become STALE are recorded in the SC-09 audit, so an audit store
+    /// must be registered.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="connectionString">The project database, the same as in <c>AddPostgresProjectRepository</c>.</param>
@@ -40,7 +41,10 @@ public static class PostgresCurrentTagValuesServiceCollectionExtensions
         services.AddDbContextFactory<TagDbContext>(options => options.UseNpgsql(
             connectionString,
             npgsql => npgsql.MigrationsHistoryTable(TagDbContext.MigrationsHistoryTable)));
-        services.AddSingleton<ICurrentTagValueStore, PostgresCurrentTagValueStore>();
+        services.AddSingleton<PostgresCurrentTagValueStore>();
+        services.AddSingleton<ICurrentTagValueStore>(provider =>
+            ActivatorUtilities.CreateInstance<AuditedCurrentTagValueStore>(
+                provider, provider.GetRequiredService<PostgresCurrentTagValueStore>()));
         services.TryAddScoped<TagReadingRecorder>();
         services.AddHostedService<StaleTagMonitor>();
         return services;

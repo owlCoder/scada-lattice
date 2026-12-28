@@ -6,8 +6,8 @@ using ScadaLattice.Application.Tags.Quality;
 using ScadaLattice.Application.Tags.Storage;
 using ScadaLattice.Domain.Tags;
 using ScadaLattice.Domain.Tags.Quality;
+using ScadaLattice.Infrastructure.AuditRepository;
 using ScadaLattice.Infrastructure.CurrentTagValues;
-using ScadaLattice.Infrastructure.CurrentTagValues.Postgres;
 
 namespace ScadaLattice.TagTests.Storage;
 
@@ -22,12 +22,13 @@ public sealed class PostgresCurrentTagValuesRegistrationTests
         await using var provider = new ServiceCollection()
             .AddOptions()
             .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
+            .AddInMemoryAuditRepository()
             .AddSingleton<ITagReadingHistory, HistoryStub>()
             .AddPostgresCurrentTagValues(Connection)
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         await using var scope = provider.CreateAsyncScope();
 
-        Assert.IsType<PostgresCurrentTagValueStore>(provider.GetRequiredService<ICurrentTagValueStore>());
+        Assert.IsType<AuditedCurrentTagValueStore>(provider.GetRequiredService<ICurrentTagValueStore>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<TagReadingRecorder>());
         Assert.IsType<StaleTagMonitor>(Assert.Single(provider.GetServices<IHostedService>()));
     }

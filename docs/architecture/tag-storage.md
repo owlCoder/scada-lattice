@@ -53,6 +53,24 @@ izvor → TelemetryIntake (član 2) → TagReadingRecorder → 1. ITagReadingHis
 - **Telemetrija nije izmena konfiguracije**, pa upis ne ide u transakciju projekta i svaki poziv ima svoj kontekst.
 - **Opterećenje (NF-SC-02):** test upisuje 10 sekundi telemetrije za 100 tagova preko `RecordStepAsync` i mora da završi za manje od 10 sekundi. Jedno po jedno očitavanje, uz mrežu od 2 ms po upitu (Docker na Windowsu), to ne postiže.
 
+## Beleženje kvaliteta `STALE`
+
+Kad trenutna vrednost postane `STALE`, u audit (SC-09) se upisuje jedan događaj `tag.quality_change`. To traži završni scenario, korak 06.
+
+| Polje | Vrednost |
+| --- | --- |
+| `category` | `PROCESS` |
+| `resourceId` | `Id` taga |
+| `instanceId` | instanca simulatora; prazno za CSV izvor |
+| `actorId` | prazno, jer promenu pravi sistem |
+| `correlationId` | `id` događaja, jer pozadinska provera ne pripada nijednom zahtevu |
+| `previousState`, `newState` | kvalitet i `measuredAt` pre i posle promene |
+
+- `AuditedCurrentTagValueStore` je omotač oko skladišta, pa važi i za memoriju i za Postgres. Pravila i `StaleTagMonitor` se ne menjaju.
+- Beleži se samo stvarna promena: vrednost koja je već `STALE` ne pravi novi događaj, kao ni vrednost za koju je tokom provere stiglo novo merenje.
+- Ako audit nije dostupan, vrednost ipak postaje `STALE`, a greška se upisuje u log. Prikaz nepouzdanog podatka je važniji od zapisa o njemu.
+- Za sada se beleži samo prelazak u `STALE`. Ostale promene kvaliteta vide se u istoriji (SC-07).
+
 ## Registracija
 
 U `Program.cs`, u InMemory grani:
@@ -62,7 +80,7 @@ builder.Services.AddTelemetryIntake();
 builder.Services.AddInMemoryCurrentTagValues();
 ```
 
-`AddInMemoryCurrentTagValues` registruje trenutne vrednosti, `TagReadingRecorder` i `StaleTagMonitor`.
+`AddInMemoryCurrentTagValues` registruje trenutne vrednosti, `TagReadingRecorder` i `StaleTagMonitor`. Pre toga mora da bude registrovano audit skladište (`AddAuditStorage`).
 
 U Postgres grani, posle `AddPostgresProjectRepository`:
 
