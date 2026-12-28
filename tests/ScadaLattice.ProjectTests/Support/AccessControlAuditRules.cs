@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ScadaLattice.Application.Abstractions;
 using ScadaLattice.Application.AccessControl;
+using ScadaLattice.Domain.Audit;
 
 namespace ScadaLattice.ProjectTests.Support;
 
@@ -9,8 +10,8 @@ namespace ScadaLattice.ProjectTests.Support;
 internal sealed record FixedCorrelation(string CorrelationId) : ICorrelationContext;
 
 /// <summary>
-/// The SC-09 field rules, checked in tests until the SC-09 adapter (which throws InvalidAuditEventException)
-/// is merged. Replace this with the real validator when it is available.
+/// The SC-09 field rules. Every event is also passed through the real SC-09 validator, <see cref="AuditEvent.Create"/>,
+/// so a test fails when the SC-09 store would refuse an SC-12 event.
 /// </summary>
 internal static partial class AccessControlAuditRules
 {
@@ -45,7 +46,29 @@ internal static partial class AccessControlAuditRules
         Assert.False(string.IsNullOrWhiteSpace(auditEvent.CorrelationId));
         AssertJsonOrNull(auditEvent.PreviousState);
         AssertJsonOrNull(auditEvent.NewState);
+        AssertAcceptedBySc09(auditEvent);
     }
+
+    /// <summary>Throws InvalidAuditEventException when the SC-09 store would refuse the event.</summary>
+    private static void AssertAcceptedBySc09(AccessControlAuditEvent auditEvent) =>
+        AuditEvent.Create(
+            id: auditEvent.EventId,
+            occurredAt: auditEvent.OccurredAt,
+            category: AuditCategory.Security,
+            action: auditEvent.Action,
+            outcome: auditEvent.Outcome switch
+            {
+                AccessControlAuditOutcomes.Succeeded => AuditOutcome.Succeeded,
+                AccessControlAuditOutcomes.Denied => AuditOutcome.Denied,
+                _ => AuditOutcome.Failed,
+            },
+            correlationId: auditEvent.CorrelationId,
+            actorId: auditEvent.ActorId,
+            projectId: auditEvent.ProjectId,
+            resourceId: auditEvent.ResourceId,
+            reason: auditEvent.Reason,
+            previousState: auditEvent.PreviousState,
+            newState: auditEvent.NewState);
 
     public static void AssertAllValid(IEnumerable<AccessControlAuditEvent> events)
     {

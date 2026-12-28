@@ -20,6 +20,7 @@ using ScadaLattice.Domain.AccessControl;
 using ScadaLattice.Infrastructure.Authentication;
 using ScadaLattice.Infrastructure.Development;
 using ScadaLattice.Infrastructure.ProjectRepository;
+using ScadaLattice.ProjectTests.Support;
 
 namespace ScadaLattice.ProjectTests.AccessControl;
 
@@ -63,6 +64,9 @@ public sealed class ProjectPermissionPolicyHttpTests : IAsyncLifetime
             Interlocked.Increment(ref _commands);
             return Results.Ok();
         }).RequireAuthorization(PolicyNames.For(Permission.CommandExecute));
+        _app.MapPost("/api/v1/projects/{projectId:guid}/screens/{screenId}/publish", () => Results.Ok())
+            .RequireAuthorization(PolicyNames.For(Permission.ScreenEdit))
+            .WithMetadata(new AuditActionAttribute("screen.publish"));
         _app.MapGet("/api/v1/projects/no-project/commands", () => Results.Ok())
             .RequireAuthorization(PolicyNames.For(Permission.ProjectRead));
         _app.MapGet("/api/v1/projects/signed-in", () => Results.Ok());
@@ -89,6 +93,17 @@ public sealed class ProjectPermissionPolicyHttpTests : IAsyncLifetime
         }
 
         return _client.SendAsync(request);
+    }
+
+    private IReadOnlyList<AccessControlAuditEvent> AuditEvents =>
+        ((DevelopmentAccessControlAuditPort)_app.Services.GetRequiredService<IAccessControlAuditPort>()).Events;
+
+    private static async Task<string?> CorrelationIdAsync(HttpResponseMessage response)
+    {
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var fromBody = body.RootElement.GetProperty("error").GetProperty("correlationId").GetString();
+        Assert.Equal(fromBody, response.Headers.GetValues("X-Correlation-ID").Single());
+        return fromBody;
     }
 
     private Task<HttpResponseMessage> CommandAsync(string? userId, Guid projectId) =>
@@ -205,5 +220,106 @@ public sealed class ProjectPermissionPolicyHttpTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.Forbidden, await SendWithTokenAsync());
         Assert.Equal(1, _commands);
+    }
+
+    // SC-12 / AT-SC-04: a request the policy denies never reaches the endpoint, so the result handler records it,
+    // exactly once, with the correlation id of the response.
+
+    [Fact]
+    public async Task A_viewers_denied_command_is_audited_once_with_the_response_correlation_id()
+    {
+        using var response = await CommandAsync("sc12-viewer", A);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var denial = Assert.Single(AuditEvents);
+        Assert.Equal("command.execute", denial.Action);
+        Assert.Equal(AccessControlAuditOutcomes.Denied, denial.Outcome);
+        Assert.Equal("FORBIDDEN", denial.Reason);
+        Assert.Equal("sc12-viewer", denial.ActorId);
+        Assert.Equal(A, denial.ProjectId);
+        Assert.Null(denial.ResourceId);
+        Assert.Equal(await CorrelationIdAsync(response), denial.CorrelationId);
+        Assert.Equal(0, _commands);
+        AccessControlAuditRules.AssertAllValid(AuditEvents);
+    }
+
+    [Fact]
+    public async Task A_denial_without_a_token_is_audited_without_an_actor()
+    {
+        using var response = await CommandAsync(null, A);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var denial = Assert.Single(AuditEvents);
+        Assert.Equal("command.execute", denial.Action);
+        Assert.Equal(AccessControlAuditOutcomes.Denied, denial.Outcome);
+        Assert.Equal("UNAUTHENTICATED", denial.Reason);
+        Assert.Null(denial.ActorId);
+        Assert.Equal(A, denial.ProjectId);
+        Assert.Equal(await CorrelationIdAsync(response), denial.CorrelationId);
+        AccessControlAuditRules.AssertAllValid(AuditEvents);
+    }
+
+    [Fact]
+    public async Task A_non_members_request_is_audited_as_failed_project_not_found()
+    {
+        using var response = await CommandAsync("sc12-viewer", B);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var denial = Assert.Single(AuditEvents);
+        Assert.Equal(AccessControlAuditOutcomes.Failed, denial.Outcome);
+        Assert.Equal("PROJECT_NOT_FOUND", denial.Reason);
+        Assert.Equal("sc12-viewer", denial.ActorId);
+        Assert.Equal(B, denial.ProjectId);
+        Assert.Equal(await CorrelationIdAsync(response), denial.CorrelationId);
+        AccessControlAuditRules.AssertAllValid(AuditEvents);
+    }
+
+    [Fact]
+    public async Task A_route_without_a_project_is_audited_without_a_project_id()
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/api/v1/projects/no-project/commands", "sc12-admin");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var denial = Assert.Single(AuditEvents);
+        Assert.Equal("project.read", denial.Action);
+        Assert.Null(denial.ProjectId);
+        AccessControlAuditRules.AssertAllValid(AuditEvents);
+    }
+
+    [Fact]
+    public async Task An_endpoint_names_its_own_audit_action_and_the_resource_comes_from_the_route()
+    {
+        using var response = await SendAsync(HttpMethod.Post, $"/api/v1/projects/{A:D}/screens/main-screen/publish", "sc12-operator");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var denial = Assert.Single(AuditEvents);
+        Assert.Equal("screen.publish", denial.Action);
+        Assert.Equal("main-screen", denial.ResourceId);
+        Assert.Equal(A, denial.ProjectId);
+        AccessControlAuditRules.AssertAllValid(AuditEvents);
+    }
+
+    [Fact]
+    public async Task An_allowed_request_and_a_sign_in_only_denial_write_no_audit_event()
+    {
+        using var allowed = await CommandAsync("sc12-operator", A);
+        using var signInOnly = await SendAsync(HttpMethod.Get, "/api/v1/projects/signed-in", null);
+
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, signInOnly.StatusCode);
+        Assert.Empty(AuditEvents);
+    }
+
+    [Fact]
+    public async Task The_token_never_reaches_the_audit()
+    {
+        var token = _app.Services.GetRequiredService<ITokenIssuer>().Issue("sc12-viewer").AccessToken;
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/projects/{A:D}/commands");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Single(AuditEvents);
+        AccessControlAuditRules.AssertContainsNone(AuditEvents, token);
     }
 }
