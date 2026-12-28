@@ -6,6 +6,7 @@ using ScadaLattice.Application.Tags.Quality;
 using ScadaLattice.Application.Tags.Storage;
 using ScadaLattice.Domain.Tags;
 using ScadaLattice.Domain.Tags.Quality;
+using ScadaLattice.Infrastructure.AuditRepository;
 using ScadaLattice.Infrastructure.CurrentTagValues;
 using ScadaLattice.TagTests.Support;
 
@@ -29,6 +30,7 @@ public sealed class CurrentTagValuesRegistrationTests
         var current = await other.ServiceProvider.GetRequiredService<ICurrentTagValueStore>()
             .GetAsync(TagExamples.ProjectId, level.Id);
         Assert.Equal(reading, current!.Reading);
+        Assert.IsType<AuditedCurrentTagValueStore>(provider.GetRequiredService<ICurrentTagValueStore>());
     }
 
     [Fact]
@@ -51,7 +53,10 @@ public sealed class CurrentTagValuesRegistrationTests
 
     /// <summary>What the web host registers itself.</summary>
     private static IServiceCollection HostServices() =>
-        new ServiceCollection().AddOptions().AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        new ServiceCollection()
+            .AddOptions()
+            .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
+            .AddInMemoryAuditRepository();
 
     private static ServiceProvider Build(IServiceCollection services) =>
         services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
