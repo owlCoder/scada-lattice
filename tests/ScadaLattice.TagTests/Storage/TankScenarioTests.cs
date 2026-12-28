@@ -114,6 +114,30 @@ public sealed class TankScenarioTests : IAsyncDisposable
         static bool IsLevel(TagSample sample) => sample.TagId == TankModelFactory.LevelTag;
     }
 
+    /// <summary>A removed simulator leaves neither values nor audit events, and the other one is not affected.</summary>
+    [Fact]
+    public async Task A_removed_simulator_leaves_no_values_and_no_events()
+    {
+        var removed = await StartTankAsync(TagExamples.InstanceA);
+        var kept = await StartTankAsync(TagExamples.InstanceB);
+        await SendAsync(TagExamples.InstanceA, 1, 1, removed.Step(1));
+        await SendAsync(TagExamples.InstanceB, 1, 1, kept.Step(1));
+        var value = await LevelAsync(TagExamples.InstanceA);
+
+        await _services.GetRequiredService<ITagRegistry>().RemoveSourceAsync(TagExamples.ProjectId, TagExamples.InstanceA);
+        await PassAsync(seconds: 31);
+
+        var store = _services.GetRequiredService<ICurrentTagValueStore>();
+        Assert.Null(await store.GetAsync(TagExamples.ProjectId, value.Reading.TagId));
+        Assert.All(await store.ListAsync(), left => Assert.Equal(TagExamples.InstanceB, left.Reading.SourceId));
+        await Assert.ThrowsAsync<TagNotFoundException>(() => store.ApplyAsync(value.Reading));
+
+        var events = await _services.GetRequiredService<IAuditEventRepository>()
+            .QueryAsync(new AuditEventQuery(ProjectId: TagExamples.ProjectId));
+        Assert.Equal(2, events.Items.Count);
+        Assert.All(events.Items, item => Assert.Equal(TagExamples.InstanceB, item.InstanceId));
+    }
+
     private async Task<ISimulatorModel> StartTankAsync(Guid instanceId)
     {
         await using var scope = _services.CreateAsyncScope();

@@ -10,8 +10,8 @@ public static class CurrentTagValuesServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the in-memory current values, <see cref="TagReadingRecorder"/> and the background stale check
-    /// (<see cref="StaleTagMonitor"/>). In-memory branch only, next to <c>AddInMemoryTagRegistry</c>: the values are
-    /// lost on restart. Values that become STALE are recorded in the SC-09 audit, so an audit store must be registered.
+    /// (<see cref="StaleTagMonitor"/>). In-memory branch only, next to <c>AddInMemoryTagRegistry</c>, which is needed
+    /// because the value of a removed tag is removed too. The values are lost on restart. Values that become STALE are recorded in the SC-09 audit, so an audit store must be registered.
     /// Calling it twice has no effect.
     /// </summary>
     public static IServiceCollection AddInMemoryCurrentTagValues(this IServiceCollection services)
@@ -19,9 +19,10 @@ public static class CurrentTagValuesServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<InMemoryCurrentTagValueStore>();
+        services.TryAddSingleton<RegisteredTagValueStore>();
         services.TryAddSingleton<ICurrentTagValueStore>(provider =>
             ActivatorUtilities.CreateInstance<AuditedCurrentTagValueStore>(
-                provider, provider.GetRequiredService<InMemoryCurrentTagValueStore>()));
+                provider, provider.GetRequiredService<RegisteredTagValueStore>()));
 
         // Stand-in until SC-07 registers its adapter for the port. TryAdd never replaces a real adapter.
         services.TryAddSingleton<ITagReadingHistory, DevelopmentTagReadingHistory>();

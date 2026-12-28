@@ -69,4 +69,13 @@ public sealed class InMemoryCurrentTagValueStore : ICurrentTagValueStore
             return Task.CompletedTask;
         }
     }
+
+    /// <summary>Forgets the value of a tag that no longer exists.</summary>
+    internal void Remove(Guid tagId)
+    {
+        lock (_gate)
+        {
+            _values.Remove(tagId);
+        }
+    }
 }
