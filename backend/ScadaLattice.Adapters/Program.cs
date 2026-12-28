@@ -86,6 +86,8 @@ else if (string.Equals(projectStorage, "Postgres", StringComparison.OrdinalIgnor
     }
 
     builder.Services.AddPostgresProjectRepository(connectionString);
+    // SC-04: tags share the connection and the transaction of the project.
+    builder.Services.AddPostgresTagRegistry();
     builder.Services.AddScoped<IProjectIdempotencyPort, PostgresProjectIdempotencyPort>();
     builder.Services.AddScoped<ICredentialStore, PostgresCredentialStore>();
 }
