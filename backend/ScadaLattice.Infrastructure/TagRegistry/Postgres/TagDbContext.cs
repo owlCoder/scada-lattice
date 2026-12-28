@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using ScadaLattice.Domain.Tags;
+using ScadaLattice.Infrastructure.CurrentTagValues.Postgres;
 
 namespace ScadaLattice.Infrastructure.TagRegistry.Postgres;
 
@@ -19,6 +20,8 @@ public sealed class TagDbContext : DbContext
 
     public DbSet<TagRecord> Tags => Set<TagRecord>();
 
+    public DbSet<TagCurrentValueRecord> CurrentValues => Set<TagCurrentValueRecord>();
+
     /// <summary>A context on a connection that belongs to the caller. Disposing the context does not dispose the connection.</summary>
     public static TagDbContext On(DbConnection connection)
     {
@@ -30,6 +33,8 @@ public sealed class TagDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.ApplyConfiguration(new TagCurrentValueConfiguration());
+
         modelBuilder.Entity<TagRecord>(tag =>
         {
             tag.ToTable("tags", table =>

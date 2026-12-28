@@ -89,18 +89,27 @@ public sealed class TagReadingRecorderTests
                 new TagSample("unknown", SimulatorValue.Float(1)),
                 new TagSample(TagExamples.FlowKey, SimulatorValue.Float(0.05))
             });
-        foreach (var result in results)
-        {
-            if (result.IsAccepted)
-            {
-                await _recorder.RecordAsync(result.Reading);
-            }
-        }
+        await _recorder.RecordStepAsync(results.Where(result => result.IsAccepted).Select(result => result.Reading!).ToList());
 
-        Assert.Equal(new[] { _level.Id, flow.Id }, _history.Readings.Select(reading => reading.TagId));
+        Assert.Equal(
+            new[] { _level.Id, flow.Id }.Order(), _history.Readings.Select(reading => reading.TagId).Order());
         Assert.Equal(TagValue.Float(52.5), (await CurrentAsync())!.Reading.Value);
         Assert.Equal(
             TagValue.Float(0.05), (await _store.GetAsync(TagExamples.ProjectId, flow.Id))!.Reading.Value);
+    }
+
+    [Fact]
+    public async Task A_step_that_fails_can_be_recorded_again()
+    {
+        var step = new[] { Level(sequence: 10), TagExamples.Reading(TagExamples.Flow(), TagValue.Float(0.05)) };
+
+        _history.Fails = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _recorder.RecordStepAsync(step));
+        Assert.Empty(await _store.ListAsync());
+
+        _history.Fails = false;
+        await _recorder.RecordStepAsync(step);
+        Assert.Equal(2, (await _store.ListAsync()).Count);
     }
 
     private Task<CurrentTagValue?> CurrentAsync() => _store.GetAsync(TagExamples.ProjectId, _level.Id);
@@ -122,7 +131,11 @@ public sealed class TagReadingRecorderTests
                 throw new InvalidOperationException("History is unavailable.");
             }
 
-            Readings.Add(reading);
+            lock (Readings)
+            {
+                Readings.Add(reading);
+            }
+
             return Task.CompletedTask;
         }
     }

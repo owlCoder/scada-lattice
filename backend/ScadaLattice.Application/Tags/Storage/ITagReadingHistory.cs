@@ -11,6 +11,7 @@ public interface ITagReadingHistory
     /// <summary>
     /// Takes over one reading. Late and repeated readings are passed on too, so the history ignores a reading
     /// it already has. A reading that cannot be taken over is reported with an exception, never dropped silently.
+    /// It is called concurrently, for different tags of one step.
     /// </summary>
     Task AppendAsync(TagReading reading, CancellationToken cancellationToken = default);
 }

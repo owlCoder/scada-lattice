@@ -22,6 +22,69 @@ namespace ScadaLattice.Infrastructure.TagRegistry.Postgres.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ScadaLattice.Infrastructure.CurrentTagValues.Postgres.TagCurrentValueRecord", b =>
+                {
+                    b.Property<Guid>("TagId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tag_id");
+
+                    b.Property<DateTimeOffset>("MeasuredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("measured_at");
+
+                    b.Property<string>("Quality")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("quality");
+
+                    b.Property<string>("ReadingQuality")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("reading_quality");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    b.Property<long>("SimulatedAtTicks")
+                        .HasColumnType("bigint")
+                        .HasColumnName("simulated_at_ticks");
+
+                    b.Property<bool?>("ValueBoolean")
+                        .HasColumnType("boolean")
+                        .HasColumnName("value_boolean");
+
+                    b.Property<double?>("ValueFloat")
+                        .HasColumnType("double precision")
+                        .HasColumnName("value_float");
+
+                    b.Property<long?>("ValueInteger")
+                        .HasColumnType("bigint")
+                        .HasColumnName("value_integer");
+
+                    b.HasKey("TagId")
+                        .HasName("pk_tag_current_values");
+
+                    b.ToTable("tag_current_values", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tag_current_values_quality", "quality = reading_quality OR quality = 'STALE'");
+
+                            t.HasCheckConstraint("ck_tag_current_values_reading_quality", "reading_quality IN ('GOOD', 'UNCERTAIN', 'BAD', 'STALE')");
+
+                            t.HasCheckConstraint("ck_tag_current_values_sequence", "sequence >= 0");
+
+                            t.HasCheckConstraint("ck_tag_current_values_simulated_at", "simulated_at_ticks >= 0");
+
+                            t.HasCheckConstraint("ck_tag_current_values_value", "num_nonnulls(value_float, value_integer, value_boolean) = 1 OR (num_nonnulls(value_float, value_integer, value_boolean) = 0 AND reading_quality = 'BAD')");
+                        });
+                });
+
             modelBuilder.Entity("ScadaLattice.Infrastructure.TagRegistry.Postgres.TagRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -105,6 +168,18 @@ namespace ScadaLattice.Infrastructure.TagRegistry.Postgres.Migrations
 
                             t.HasCheckConstraint("ck_tags_unit", "unit IS NULL OR data_type <> 'boolean'");
                         });
+                });
+
+            modelBuilder.Entity("ScadaLattice.Infrastructure.CurrentTagValues.Postgres.TagCurrentValueRecord", b =>
+                {
+                    b.HasOne("ScadaLattice.Infrastructure.TagRegistry.Postgres.TagRecord", "Tag")
+                        .WithOne()
+                        .HasForeignKey("ScadaLattice.Infrastructure.CurrentTagValues.Postgres.TagCurrentValueRecord", "TagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_tag_current_values_tags");
+
+                    b.Navigation("Tag");
                 });
 #pragma warning restore 612, 618
         }
