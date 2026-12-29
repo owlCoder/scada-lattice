@@ -41,6 +41,11 @@ public sealed class EndpointProtectionTests : IDisposable
         ["GET api/v1/simulators/instances"] = "SimulatorsController: SimulatorAccess.RequireProjectAsync (ProjectAction.Read).",
         ["DELETE api/v1/simulators/instances/{instanceId:guid}"] = "AuditedRemoveInstanceHandler: SimulatorAccess.RequireProjectAsync (ProjectAction.Read).",
         ["GET api/v1/events"] = "SearchAuditEventsHandler: ProjectAction.Read on the projectId query parameter.",
+        ["POST api/v1/instances/{id:guid}/start"] = "LifecycleHandler: ILifecycleAuthorizationPort on the projectId query parameter (SC-03).",
+        ["POST api/v1/instances/{id:guid}/pause"] = "LifecycleHandler: ILifecycleAuthorizationPort on the projectId query parameter (SC-03).",
+        ["POST api/v1/instances/{id:guid}/resume"] = "LifecycleHandler: ILifecycleAuthorizationPort on the projectId query parameter (SC-03).",
+        ["POST api/v1/instances/{id:guid}/stop"] = "LifecycleHandler: ILifecycleAuthorizationPort on the projectId query parameter (SC-03).",
+        ["POST api/v1/instances/{id:guid}/reset"] = "LifecycleHandler: ILifecycleAuthorizationPort on the projectId query parameter (SC-03).",
     };
 
     private readonly WebApplicationFactory<Program> _factory = new();

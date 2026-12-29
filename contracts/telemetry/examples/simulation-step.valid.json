@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "1.0",
+  "projectId": "a0000000-0000-0000-0000-000000000001",
+  "instanceId": "7f3c2b1e-5d4a-4c3b-9a21-000000000001",
+  "sequence": 20,
+  "simulatedAtSeconds": 20.0,
+  "samples": [
+    { "tagId": "level", "value": 50.0 },
+    { "tagId": "pump_enabled", "value": true }
+  ]
+}

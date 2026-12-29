@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "simulation-step.schema.json",
+  "title": "SCADALattice simulation step telemetry, schema version 1.0",
+  "description": "Result of one successful simulation step of one instance, handed from the simulation runtime to telemetry intake. Intake adds quality, unit and receivedAt and stores one reading per sample.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "projectId", "instanceId", "sequence", "simulatedAtSeconds", "samples"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "projectId": { "type": "string", "format": "uuid" },
+    "instanceId": { "type": "string", "format": "uuid" },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Grows by one with every successful step of the instance and is not reset by Reset."
+    },
+    "simulatedAtSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Simulation time after the step."
+    },
+    "samples": {
+      "type": "array",
+      "description": "The samples returned by the model's Step, unchanged.",
+      "items": { "$ref": "#/$defs/sample" }
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,63}$"
+    },
+    "sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tagId", "value"],
+      "properties": {
+        "tagId": { "$ref": "#/$defs/key" },
+        "value": { "type": ["number", "boolean"] }
+      }
+    }
+  }
+}

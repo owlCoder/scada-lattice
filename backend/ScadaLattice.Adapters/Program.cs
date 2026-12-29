@@ -21,6 +21,7 @@ using ScadaLattice.Infrastructure.TagRegistry;
 using ScadaLattice.Infrastructure.AuditRepository;
 using ScadaLattice.Application.Audit;
 using ScadaLattice.Adapters.Audit;
+using ScadaLattice.Adapters.Simulation;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -64,6 +65,7 @@ if (string.Equals(projectStorage, "InMemory", StringComparison.OrdinalIgnoreCase
     // With PostgreSQL project storage the simulator operations are not available yet.
     builder.Services.AddInMemoryTagRegistry();
     builder.Services.AddInMemorySimulatorRegistry();
+    builder.Services.AddSimulatorLifecycle(builder.Configuration, builder.Environment);
     builder.Services.AddSimulatorApi();
     // Project export, import and copy carry instances first and their tags second.
     builder.Services.AddInstancesConfigSection();

@@ -1,6 +1,7 @@
 using ScadaLattice.Application.AccessControl;
 using ScadaLattice.Application.Exceptions;
 using ScadaLattice.Application.ProjectTransfer;
+using ScadaLattice.Application.Simulators;
 using ScadaLattice.Domain.AccessControl;
 using ScadaLattice.Domain.Project;
 using ScadaLattice.Domain.Simulators;
@@ -10,7 +11,7 @@ using ScadaLattice.Domain.Audit;
 namespace ScadaLattice.Adapters.Rest.Errors;
 
 /// <summary>
-/// Maps exceptions to public SC-01 errors without exposing internal exception messages.
+/// Maps exceptions to public API errors without exposing internal exception messages.
 /// </summary>
 public static class ApiExceptionMapper
 {
@@ -112,6 +113,53 @@ public static class ApiExceptionMapper
 
             ImportTooLargeException tooLarge => ImportTooLarge(correlationId, tooLarge.MaxBytes),
 
+            InvalidInstanceException invalidId
+                when invalidId.Field is "projectId" or "instanceId" => Error(
+                    StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                    "A non-empty identifier is required.", correlationId,
+                    new Dictionary<string, object?>
+                    {
+                        ["domainCode"] = invalidId.Code,
+                        [invalidId.Field] = new[]
+                        {
+                            "A non-empty identifier is required."
+                        }
+                    }),
+
+            InvalidInstanceException invalidInstance
+                when invalidInstance.Field == "expectedStateVersion" => Error(
+                    StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
+                    "Expected state version must be positive.", correlationId,
+                    new Dictionary<string, object?>
+                    {
+                        ["domainCode"] = invalidInstance.Code,
+                        ["expectedStateVersion"] = new[]
+                        {
+                        "Expected state version must be positive."
+                        }
+                    }),
+
+            InvalidStateTransitionException transition => Error(
+                StatusCodes.Status409Conflict, "CONFLICT",
+                "The operation is not allowed in the current instance state.", correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = transition.Code,
+                    ["state"] = transition.State.ToString().ToUpperInvariant(),
+                    ["operation"] = transition.Operation
+                }),
+
+            StateVersionConflictException conflict => Error(
+                StatusCodes.Status409Conflict, "CONFLICT",
+                "Simulator instance state has changed. Refresh the instance and try again.",
+                correlationId,
+                new Dictionary<string, object?>
+                {
+                    ["domainCode"] = conflict.Code,
+                    ["expectedStateVersion"] = conflict.ExpectedStateVersion,
+                    ["actualStateVersion"] = conflict.ActualStateVersion
+                }),
+
             InvalidInstanceException invalidInstance => Error(
                 StatusCodes.Status400BadRequest, "VALIDATION_ERROR",
                 "The simulator instance request is invalid.", correlationId,
@@ -156,7 +204,7 @@ public static class ApiExceptionMapper
                 StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
                 transferError.Message, correlationId,
                 TransferDetails(transferError)),
-
+           
             TagException tagError => Error(
                 StatusCodes.Status422UnprocessableEntity, "DOMAIN_RULE",
                 "The operation violates a tag rule.", correlationId,
