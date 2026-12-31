@@ -8,10 +8,12 @@ import OverviewPage from "./OverviewPage";
 import { useNavigate } from "react-router-dom";
 import type { ScadaProject } from "../models/projects/ScadaProject";
 import EventsPage from "../events/EventsPage";
+import AlarmsPage from "../alarms/AlarmsPage";
 import { clearSession } from "../auth/session";
 
 const pages: Partial<Record<Page, React.ComponentType>> = {     // later extract to a separate file and import it here
     overview: OverviewPage,
+    alarms: AlarmsPage,
     events: EventsPage,
 };
 

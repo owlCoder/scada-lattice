@@ -41,7 +41,7 @@ export type AlarmTriggerSample = {
 
 export type AlarmOccurrence = {
   id: string
-  ruleId: string
+  alarmRuleId: string
   conditionSnapshot: AlarmCondition
   severity: AlarmSeverity
   priority: number

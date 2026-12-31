@@ -1,0 +1,89 @@
+.alarms-page .tabs .tab {
+  cursor: pointer;
+}
+
+.alarms-toolbar {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.alarms-toolbar .field {
+  flex: 0 1 240px;
+  margin-bottom: 0;
+}
+
+.alarms-toolbar .field input,
+.alarms-toolbar .field select {
+  font-size: 12px;
+}
+
+.alarms-severity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+}
+
+.alarms-severity .priority-bar {
+  width: 3px;
+}
+
+.alarms-status--cleared-unack {
+  color: var(--red);
+  border: 1px dashed currentColor;
+  background: transparent;
+}
+
+.alarms-page td.mono {
+  white-space: nowrap;
+}
+
+.alarms-page th,
+.alarms-page td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.alarms-page td.alarms-condition {
+  min-width: 130px;
+  max-width: 170px;
+  white-space: normal;
+}
+
+.alarms-page td:first-child strong {
+  white-space: nowrap;
+}
+
+.alarms-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: var(--green);
+}
+
+.alarms-dialog {
+  margin: auto;
+  max-width: 440px;
+  padding: 24px;
+  border: 1px solid var(--border-bright);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+}
+
+.alarms-dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.alarms-dialog h2 {
+  margin: 0 0 8px;
+}
+
+.alarms-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
